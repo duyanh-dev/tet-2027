@@ -1,0 +1,30 @@
+/* Biến màu: nền sáng, chữ nâu, điểm nhấn hổ phách */
+:root { --ink:#2c1f18; --accent:#a8763c; --glass:#fff3e1d9; }
+/* Nền trang, khoá cuộn */
+html,body { margin:0; height:100%; overflow:hidden; background:#2b1714; color:var(--ink); font-family:'Be Vietnam Pro',sans-serif; }
+/* Canvas 3D */
+#scene { position:fixed; top:0; left:0; display:block; touch-action:none; }
+/* Ẩn tiêu đề cũ */
+#title { display:none; }
+/* Ô nhập ẩn để gọi bàn phím điện thoại */
+#name { position:fixed; bottom:0; left:0; width:1px; height:1px; opacity:0; font-size:16px; }
+/* Mặt kính lỏng dùng chung */
+#skip, #choices button, #hint, #letter { background:var(--glass); border:1px solid #fff; backdrop-filter:blur(18px) saturate(1.6); -webkit-backdrop-filter:blur(18px) saturate(1.6); box-shadow:0 10px 40px #6b4a2a22, inset 0 1px 0 #fff; color:var(--ink); }
+/* Nút bỏ qua */
+#skip { position:fixed; top:calc(14px + env(safe-area-inset-top)); right:14px; padding:8px 18px; border-radius:30px; font:inherit; }
+/* Dòng hướng dẫn */
+#hint { position:fixed; top:calc(14px + env(safe-area-inset-top)); left:50%; translate:-50% 0; width:max-content; max-width:88vw; margin:0; padding:8px 18px; border-radius:30px; text-align:center; font-size:13px; pointer-events:none; }
+#skip[hidden], #hint[hidden], #letter[hidden] { display:none; }
+/* Nút lựa chọn */
+#choices { position:fixed; left:0; right:0; bottom:calc(40px + env(safe-area-inset-bottom)); display:flex; flex-wrap:wrap; justify-content:center; gap:10px; padding:0 16px; }
+#choices button { padding:12px 20px; border-radius:30px; font:inherit; cursor:pointer; }
+/* Lá thư kính */
+#letter { position:fixed; inset:0; margin:auto; width:min(86vw,440px); height:fit-content; max-height:80%; overflow:auto; box-sizing:border-box; padding:36px 28px; border-radius:32px; text-align:center; line-height:1.8; }
+#letter h1 { margin:0 0 16px; font-size:24px; font-weight:600; color:var(--accent); }
+#letter button { margin-top:12px; padding:10px 22px; border-radius:30px; border:1px solid var(--accent); background:none; color:var(--accent); font:inherit; }
+/* Lớp kính mờ khi chuyển cảnh */
+.veil { position:fixed; inset:0; pointer-events:none; backdrop-filter:blur(26px) saturate(1.4); -webkit-backdrop-filter:blur(26px) saturate(1.4); background:#ffd9b826; }/* Chữ ký nhỏ */
+#sign { position:fixed; right:16px; bottom:calc(12px + env(safe-area-inset-bottom)); font-size:11px; opacity:.45; pointer-events:none; }
+
+#zoom-back { position:fixed; top:calc(56px + env(safe-area-inset-top)); left:14px; padding:8px 18px; border-radius:30px; font:inherit; background:var(--glass); border:1px solid #fff; color:var(--ink); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); }
+#zoom-back[hidden] { display:none; }
