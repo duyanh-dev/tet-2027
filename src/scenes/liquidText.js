@@ -1,55 +1,69 @@
 import * as THREE from 'three';
-import gsap from 'gsap'; // MỚI
 import { canvasTexture } from './materials.js';
+import { PHOTO_GLSL } from './photoStage.js';
 
 /**
- * Chữ lỏng: nhỏ ra từ giọt, mép mềm như nước, có viền sáng; width là bề ngang trong cảnh.
- * Nối tiếp preloader: chữ lộ ra qua một khe sáng mở từ giữa (uSlit) và được "rửa ảnh"
- * từ màu phim cũ nhiều hạt sang màu kính lỏng đầy đủ (uDev).
- * Phần chuyển động của uSlit, uDev và độ thu nhỏ nay tự chạy ngay trong file này,
- * nên file mở màn không cần điều khiển chúng.
+ * Chữ lỏng "Hello, Spring": kính mờ bẻ cong chính bức ảnh nền của preloader.
+ * Chữ chảy ra từ giữa sang hai bên như nước (uReveal), mép sóng lượn, mũi chữ tròn lẳn như giọt;
+ * bên trong là ảnh nền nhoè và sáng lên, bẻ theo mép kính, tách sắc rất nhẹ; có vệt phản chiếu, viền sáng và vệt sáng quét qua.
+ * Phần giọt dính nhau, lượn sóng, bị hút vào giữa (uBlur, uAppear, uPull, uWarp) giữ nguyên như cũ.
+ * stage là uniform của nền ảnh (nếu có); không có thì chữ chỉ là một màu kem. width là bề ngang trong cảnh.
  */
-export function createLiquidText(text = 'Hello, Spring', width = 7.4) {
+export function createLiquidText(text = 'Hello, Spring', width = 7.4, stage = null) {
+  const TRACK = 0.07;                                   // giãn chữ như tiêu đề phim
+  const chars = [...text];
   const probe = canvasTexture(8, 8).ctx;
   probe.font = "600 100px 'Be Vietnam Pro'";
-  const size = Math.min(150, (100 * 900) / probe.measureText(text).width);
+  const size = Math.min(150, (100 * 900) / (probe.measureText(text).width + 100 * TRACK * (chars.length - 1)));
   const { texture } = canvasTexture(1024, 256, (c) => {
     c.font = `600 ${size}px 'Be Vietnam Pro'`;
     c.fillStyle = '#fff';
-    c.fillText(text, 512, 132);
+    c.textAlign = 'left';
+    const gap = size * TRACK;
+    const ws = chars.map((ch) => c.measureText(ch).width);
+    let x = 512 - (ws.reduce((a, b) => a + b, 0) + gap * (chars.length - 1)) / 2;   // căn giữa cả dòng đã giãn
+    chars.forEach((ch, i) => { c.fillText(ch, x, 132); x += ws[i] + gap; });
   });
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
 
+  /* khi không có nền ảnh thì dùng uniform giả để shader vẫn chạy */
+  const shared = stage ?? {
+    uAtlas: { value: new THREE.Texture() }, uGrid: { value: new THREE.Vector2(1, 1) }, uN: { value: 1 },
+    uAspect: { value: 1 }, uTime: { value: 0 }, uZoom: { value: 1 },
+  };
   const uniforms = {
     uMap: { value: texture },
-    uTime: { value: 0 },
-    uBlur: { value: 1 },   // 1 = các giọt dính nhau, 0 = chữ rõ nét
-    uAppear: { value: 0 }, // 0 = ẩn, 1 = hiện
-    uPull: { value: 0 },   // 1 = chữ bị hút vào giữa
-    uWarp: { value: 1 },   // độ lượn sóng của mép
-    uSlit: { value: 0 },   // MỚI: bắt đầu từ 0 (khe chưa mở), tự chạy lên 1
-    uDev: { value: 0 },    // MỚI: bắt đầu từ 0 (màu phim cũ), tự chạy lên 1
+    uBlur: { value: 1 },    // 1 = các giọt dính nhau, 0 = chữ rõ nét
+    uAppear: { value: 0 },  // 0 = ẩn, 1 = hiện
+    uPull: { value: 0 },    // 1 = chữ bị hút vào giữa
+    uWarp: { value: 1 },    // độ lượn sóng của mép
+    uReveal: { value: 1 },  // 0 = chưa chảy ra, 1 = đã chảy ra hết (từ giữa sang hai bên)
+    uSweep: { value: -0.6 },// vệt sáng quét qua chữ (-0.6 = chưa tới, 1.6 = đã qua)
+    uHasPhoto: { value: stage ? 1 : 0 },
+    uAtlas: shared.uAtlas, uGrid: shared.uGrid, uN: shared.uN, uAspect: shared.uAspect, uTime: shared.uTime, uZoom: shared.uZoom,
   };
-  const material = new THREE.ShaderMaterial({
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), new THREE.ShaderMaterial({
     uniforms,
     alphaToCoverage: true,
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-      uniform sampler2D uMap;
-      uniform float uTime, uBlur, uAppear, uPull, uWarp, uSlit, uDev;
-      varying vec2 vUv;
-
-      float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
-      float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-
+    vertexShader: `
+      varying vec2 vUv; varying vec2 vScr;
       void main(){
-        float fr = floor(uTime * 24.0);                                  // nhịp 24 khung/giây như máy chiếu
+        vUv = uv;
+        vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vScr = p.xy / p.w * 0.5 + 0.5;                    // vị trí trên màn hình, để lấy đúng chỗ của ảnh nền phía sau chữ
+        gl_Position = p;
+      }`,
+    fragmentShader: `
+      ${PHOTO_GLSL}
+      uniform sampler2D uMap;
+      uniform float uBlur, uAppear, uPull, uWarp, uReveal, uSweep, uHasPhoto;
+      varying vec2 vUv; varying vec2 vScr;
+      void main(){
         vec2 uv = vUv - 0.5;
         uv.x *= 1.0 + uPull * 3.5;
         uv.y *= 1.0 + uPull * 1.2;
         uv += 0.5;
-        uv += (h1(fr) - 0.5) * vec2(0.004, 0.012) * (1.0 - uDev);        // khung phim nảy trong cửa chiếu, lặng dần khi "rửa" xong
         uv += uWarp * 0.014 * vec2(sin(uv.y * 16.0 + uTime * 1.6) + sin(uv.x * 9.0 - uTime), cos(uv.x * 13.0 + uTime * 1.3));
         float r = mix(0.0016, 0.024, uBlur);
         float f = 0.0, w = 0.0;
@@ -65,46 +79,36 @@ export function createLiquidText(text = 'Hello, Spring', width = 7.4) {
         f /= w; g /= w;
         float th = mix(0.5, 0.2, uBlur);
 
-        /* khe sáng mở từ giữa: vệt ngang giãn ra trước, rồi mở dọc; mép mờ mịn lúc đầu, sắc dần */
-        vec2 q = abs(vUv - 0.5) * 2.0;
-        float opn = smoothstep(0.3, 1.0, uSlit);
-        float ex = mix(-0.3, 1.2, smoothstep(0.0, 0.55, uSlit));
-        float ey = mix(0.0, 1.2, opn);
-        float dd = max(q.x - ex, q.y - ey);
-        float mask = 1.0 - smoothstep(0.0, mix(0.012, 0.22, 1.0 - opn), dd);
+        /* chảy ra từ giữa sang hai bên: mép sóng lượn; nhân vào f nên mũi chữ tròn lẳn như giọt nước */
+        float wob = 0.03 * sin(vUv.y * 13.0 + uTime * 2.2) + 0.018 * sin(vUv.y * 29.0 - uTime * 3.1);
+        float hw = mix(0.0, 0.64, uReveal);
+        float rev = 1.0 - smoothstep(hw - 0.07, hw, abs(vUv.x - 0.5) + wob);
+        f *= rev;
 
-        float alpha = smoothstep(th - 0.06, th + 0.06, f) * uAppear * mask;
+        float alpha = smoothstep(th - 0.06, th + 0.06, f) * uAppear;
         if (alpha < 0.01) discard;
+
+        /* kính mờ: ảnh nền phía sau chữ, nhoè, sáng lên, bẻ theo mép và tách sắc nhẹ */
         vec3 n = normalize(vec3(-g * 2.4, 0.55));
         vec3 L = normalize(vec3(-0.5, 0.6, 0.7));
-        float diff = clamp(dot(n, L) * 0.5 + 0.5, 0.0, 1.0);
-        float spec = pow(max(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0), 40.0);
-        float rim = pow(1.0 - n.z, 1.5);
-        vec3 col = mix(vec3(0.86, 0.52, 0.28), vec3(1.0, 0.9, 0.7), diff);
-        col += 0.07 * vec3(sin(vUv.x * 6.0 + uTime), sin(vUv.x * 6.0 + 2.0 + uTime), sin(vUv.x * 6.0 + 4.0 + uTime));
-        col += vec3(1.0, 0.95, 0.85) * spec * 1.1 + vec3(1.0, 0.7, 0.4) * rim * 0.35;
+        vec3 H = normalize(L + vec3(0.0, 0.0, 1.0));
+        float spec = pow(max(dot(n, H), 0.0), 50.0);
+        float rim = pow(1.0 - n.z, 2.0);
+        vec3 cream = vec3(0.94, 0.9, 0.83);
+        vec2 off = g * vec2(0.010, 0.022);
+        vec2 cs = g * vec2(0.003, 0.006);
+        vec3 bgc = vec3(photo(vScr - off + cs, 2.4).r, photo(vScr - off, 2.4).g, photo(vScr - off - cs, 2.4).b) * 1.35 + 0.1;
+        vec3 base = mix(cream, bgc, 0.5 * uHasPhoto);
+        vec3 col = base * (0.9 + 0.1 * clamp(dot(n, L), 0.0, 1.0));
+        col += vec3(1.0) * spec * 0.9;
+        col = mix(col, vec3(1.0), rim * 0.55);
 
-        /* "rửa ảnh": từ màu phim cũ (ngả nâu, hạt, nhấp nháy) về màu kính lỏng, cùng màu với ảnh retro của preloader */
-        float lum = dot(col, vec3(0.299, 0.587, 0.114));
-        vec3 old = vec3(lum) * vec3(1.18, 0.95, 0.68) * (0.88 + 0.24 * h1(fr * 1.7));
-        old += (h2(gl_FragCoord.xy + fr * 17.0) - 0.5) * 0.2;
-        col = mix(old, col, smoothstep(0.0, 1.0, uDev));
+        /* vệt sáng quét qua chữ một lần */
+        float sw = 1.0 - smoothstep(0.0, 0.06, abs(vUv.x * 0.8 + vUv.y * 0.55 - uSweep));
+        col += vec3(1.0) * sw * 0.5 * smoothstep(0.2, 0.8, f);
 
         gl_FragColor = vec4(col, alpha);
       }`,
-  });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), material);
-
-  // MỚI: tự chạy phần nối tiếp preloader, giống hệt các tween trong playOpening bản mới
-  mesh.scale.setScalar(1.14);
-  const intro = gsap.timeline()
-    .fromTo(uniforms.uSlit, { value: 0 }, { value: 1, duration: 1.9, ease: 'sine.inOut' }, 0)
-    .fromTo(uniforms.uDev, { value: 0 }, { value: 1, duration: 2.2, ease: 'power2.inOut' }, 0.2)
-    .to(mesh.scale, { x: 1, y: 1, z: 1, duration: 3.2, ease: 'expo.out' }, 0);
-
-  // MỚI: dừng timeline khi chữ bị huỷ (hết opening hoặc bấm skip)
-  const disposeMaterial = material.dispose.bind(material);
-  material.dispose = () => { intro.kill(); disposeMaterial(); };
-
+  }));
   return { mesh, uniforms };
 }

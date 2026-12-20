@@ -16,6 +16,9 @@ const SPEED = 1;
 const SOUND = true;
 const VOLUME = 0.7;
 
+/** Ảnh phim dùng chung: preloader nạp xong thì chia sẻ cho chữ "Hello, Spring" (chữ sẽ tự giải phóng sau khi mở màn) */
+export const filmAtlas = { texture: null, cols: 3, rows: 2, count: 1 };
+
 /** smoothstep phía JS (dùng cho cột số quay) */
 const smooth = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0), 1); return k * k * (3 - 2 * k); };
 
@@ -557,6 +560,7 @@ export async function runPreloader(scene, camera) {
   uniforms.uAtlas.value = atlas.texture;
   uniforms.uGrid.value.set(atlas.cols, atlas.rows);
   uniforms.uN.value = atlas.count;
+  Object.assign(filmAtlas, atlas);   // chia sẻ ảnh phim cho chữ lỏng ở bước mở màn
   // chọn độ lệch để khung ảnh ở năm cuối đúng là ảnh chính (ô số 0)
   const iEnd = Math.floor(YEARS_BACK / K + 0.2);
   uniforms.uShift.value = (((-iEnd) % atlas.count) + atlas.count) % atlas.count;
@@ -689,12 +693,12 @@ export async function runPreloader(scene, camera) {
   developIn();
   gsap.to(st, { push: 1, duration: 2.4, ease: 'power2.in' });
   gsap.to(st, {
-    alpha: 0, duration: 1.7, delay: 0.3, ease: 'power2.inOut',
+    alpha: 0, duration: 1.4, delay: 0.2, ease: 'power2.inOut',
     onComplete: () => {
       gsap.ticker.remove(update);
       scene.remove(quad);
       quad.geometry.dispose(); quad.material.dispose();
-      atlas.texture.dispose(); numTex.dispose(); blank.dispose();
+      numTex.dispose(); blank.dispose();
     },
   });
 }
