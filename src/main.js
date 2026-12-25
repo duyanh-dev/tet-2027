@@ -10,9 +10,14 @@ import { runFlow } from './core/flow.js';
 import { findPerson } from './core/matchName.js';
 import { saveAnswers } from './core/saveAnswers.js';
 import { runPreloader } from './scenes/preloader.js';
+import { playFinale } from './scenes/finale.js';
+let finale = null;
+
+/** Lấy phần tử theo selector; thiếu thì cảnh báo và trả về đối tượng giả để luồng không bị sập */
+const $ = (sel) => document.querySelector(sel) ?? (console.warn(`Thiếu ${sel} trong index.html`), { hidden: false, style: {}, focus() {}, blur() {} });
 
 const themes = import.meta.glob('./themes/*.js');
-const canvas = document.querySelector('#scene');
+const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
 renderer.toneMapping = THREE.NeutralToneMapping;
@@ -52,6 +57,7 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   world.layout(camera.aspect);
+    if (finale) return finale.resize();
   applyCamera();
 }
 /** Trình tự: giọt nước → máy tính → câu hỏi → lá thư */
@@ -95,19 +101,20 @@ async function start() {
   computer.boot(); 
   locked = false;
   resize();
-  document.querySelector('#hint').hidden = false;
+  $('#hint').hidden = false;
 
-  const answers = await runFlow(computer, setupTyping({ canvas, camera, computer, zoomer }));
+    const ask = setupTyping({ canvas, camera, computer, zoomer });
+  const answers = await runFlow(computer, ask);
+  ask.destroy();
   const person = findPerson(answers.name);
   saveAnswers(answers, person);
   const theme = await (themes[`./themes/${person.theme}.js`] ?? themes['./themes/default.js'])();
-  document.querySelector('#hint').hidden = true;
+  $('#hint').hidden = true;
   zoomer.reset();
   await gsap.delayedCall(0.6, () => {}); // chờ bàn phím điện thoại đóng
   locked = true;
-  await playOutro({ camera, computer, liquid });
-  locked = false;
-  theme.mount(person, answers);
+  finale = await playFinale({ scene, camera, canvas, computer, world, liquid, person, answers, theme });
+
 }
 
 addEventListener('resize', resize);

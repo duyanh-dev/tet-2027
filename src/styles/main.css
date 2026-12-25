@@ -28,3 +28,9 @@ html,body { margin:0; height:100%; overflow:hidden; background:#2b1714; color:va
 
 #zoom-back { position:fixed; top:calc(56px + env(safe-area-inset-top)); left:14px; padding:8px 18px; border-radius:30px; font:inherit; background:var(--glass); border:1px solid #fff; color:var(--ink); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); }
 #zoom-back[hidden] { display:none; }
+
+.cine-fade { position:fixed; inset:0; background:#000; opacity:0; pointer-events:none; z-index:40; }
+.cine-dim { position:fixed; inset:0; background:rgba(8,4,10,.5); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); opacity:0; pointer-events:none; z-index:20; }
+.cine-cap { position:fixed; left:50%; bottom:calc(36px + env(safe-area-inset-bottom)); translate:-50% 0; width:max-content; max-width:88vw; text-align:center; color:#ffe9c8; font:600 13px/1.6 'Be Vietnam Pro',sans-serif; letter-spacing:.2em; text-transform:uppercase; text-shadow:0 2px 12px #000; opacity:0; pointer-events:none; z-index:22; }
+.cine-skip { position:fixed; top:calc(14px + env(safe-area-inset-top)); right:14px; z-index:41; padding:8px 18px; border-radius:30px; font:inherit; font-size:13px; background:#ffffff26; border:1px solid #ffffff55; color:#fff; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+#letter { z-index:25; }

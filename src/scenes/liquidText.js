@@ -7,9 +7,10 @@ import { PHOTO_GLSL } from './photoStage.js';
  * Chữ chảy ra từ giữa sang hai bên như nước (uReveal), mép sóng lượn, mũi chữ tròn lẳn như giọt;
  * bên trong là ảnh nền nhoè và sáng lên, bẻ theo mép kính, tách sắc rất nhẹ; có vệt phản chiếu, viền sáng và vệt sáng quét qua.
  * Phần giọt dính nhau, lượn sóng, bị hút vào giữa (uBlur, uAppear, uPull, uWarp) giữ nguyên như cũ.
- * stage là uniform của nền ảnh (nếu có); không có thì chữ chỉ là một màu kem. width là bề ngang trong cảnh.
+ * stage là uniform của nền ảnh (nếu có); không có thì chữ chỉ là một màu kem. caption là dòng phụ nhỏ bên dưới ('' = không có).
+ * width là bề ngang trong cảnh.
  */
-export function createLiquidText(text = 'Hello, Spring', width = 7.4, stage = null) {
+export function createLiquidText(text = 'Hello, Spring', width = 7.4, stage = null, caption = '') {
   const TRACK = 0.07;                                   // giãn chữ như tiêu đề phim
   const chars = [...text];
   const probe = canvasTexture(8, 8).ctx;
@@ -23,6 +24,13 @@ export function createLiquidText(text = 'Hello, Spring', width = 7.4, stage = nu
     const ws = chars.map((ch) => c.measureText(ch).width);
     let x = 512 - (ws.reduce((a, b) => a + b, 0) + gap * (chars.length - 1)) / 2;   // căn giữa cả dòng đã giãn
     chars.forEach((ch, i) => { c.fillText(ch, x, 132); x += ws[i] + gap; });
+    if (caption) {                                      // dòng phụ nhỏ, giãn rộng, nằm dưới tiêu đề
+      const cs = 28, cg = cs * 0.6, cc = [...caption];
+      c.font = `600 ${cs}px 'Be Vietnam Pro'`;
+      const cw = cc.map((ch) => c.measureText(ch).width);
+      let cx = 512 - (cw.reduce((a, b) => a + b, 0) + cg * (cc.length - 1)) / 2;
+      cc.forEach((ch, i) => { c.fillText(ch, cx, 232); cx += cw[i] + cg; });
+    }
   });
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
@@ -30,7 +38,7 @@ export function createLiquidText(text = 'Hello, Spring', width = 7.4, stage = nu
   /* khi không có nền ảnh thì dùng uniform giả để shader vẫn chạy */
   const shared = stage ?? {
     uAtlas: { value: new THREE.Texture() }, uGrid: { value: new THREE.Vector2(1, 1) }, uN: { value: 1 },
-    uAspect: { value: 1 }, uTime: { value: 0 }, uZoom: { value: 1 },
+    uAspect: { value: 1 }, uTime: { value: 0 }, uZoom: { value: 1 }, uShift: { value: new THREE.Vector2() },
   };
   const uniforms = {
     uMap: { value: texture },
@@ -41,7 +49,7 @@ export function createLiquidText(text = 'Hello, Spring', width = 7.4, stage = nu
     uReveal: { value: 1 },  // 0 = chưa chảy ra, 1 = đã chảy ra hết (từ giữa sang hai bên)
     uSweep: { value: -0.6 },// vệt sáng quét qua chữ (-0.6 = chưa tới, 1.6 = đã qua)
     uHasPhoto: { value: stage ? 1 : 0 },
-    uAtlas: shared.uAtlas, uGrid: shared.uGrid, uN: shared.uN, uAspect: shared.uAspect, uTime: shared.uTime, uZoom: shared.uZoom,
+    uAtlas: shared.uAtlas, uGrid: shared.uGrid, uN: shared.uN, uAspect: shared.uAspect, uTime: shared.uTime, uZoom: shared.uZoom, uShift: shared.uShift,
   };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, width / 4), new THREE.ShaderMaterial({
     uniforms,

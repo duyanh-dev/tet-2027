@@ -95,6 +95,30 @@ export function createAudio() {
       timer = setInterval(schedule, 100);
     },
     stop() { state.playing = false; clearInterval(timer); step = 0; },
+        pause() { state.playing = false; clearInterval(timer); },
+    resume() {
+      if (state.playing || !unlock()) return;
+      state.playing = true;
+      nextT = ctx.currentTime + 0.05;
+      timer = setInterval(schedule, 100);
+    },
+    rewind() { step = 0; },
+    /** Tiếng băng rơi vào khe: thịch trầm + cạch */
+    clunk() {
+      if (!ready()) return;
+      tone(70, ctx.currentTime, 0.25, { type: 'sine', gain: 0.5 });
+      click(0.4, 900);
+    },
+    /** Tiếng máy chiếu quay, tăng dần rồi nhỏ lại */
+    whir(sec = 2.5) {
+      if (!ready()) return;
+      const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      s.buffer = noise; s.loop = true;
+      f.type = 'bandpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(1200, t + sec); f.Q.value = 4;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.12, t + 0.3); g.gain.linearRampToValueAtTime(0.0001, t + sec);
+      s.connect(f); f.connect(g); g.connect(master);
+      s.start(t); s.stop(t + sec + 0.1);
+    },
     setMuted(m) { state.muted = m; if (master) master.gain.value = m ? 0 : 0.8; },
     /** n cột tần số 0..1 cho thanh nhảy nhạc */
     bars(n) {

@@ -6,6 +6,7 @@ import { normalize } from './matchName.js';
 export function setupTyping({ canvas, camera, computer, zoomer }) {
   const input = document.querySelector('#name');
   const ray = new THREE.Raycaster();
+    let dead = false;
   let resolve = null;
   let start = null;
   let previous = '';
@@ -54,7 +55,8 @@ export function setupTyping({ canvas, camera, computer, zoomer }) {
     ray.setFromCamera(new THREE.Vector2(((e.clientX - box.left) / box.width) * 2 - 1, -((e.clientY - box.top) / box.height) * 2 + 1), camera);
   };
   /** Vật đầu tiên trúng: màn hình, phím hoặc linh vật */
-  const first = (e) => {
+    const first = (e) => {
+    if (dead) return undefined;
     aim(e);
     return ray.intersectObject(computer.group, true).find((h) => h.object === computer.screen || h.object.userData.id);
   };
@@ -127,11 +129,13 @@ export function setupTyping({ canvas, camera, computer, zoomer }) {
   });
 
   /** Chờ người dùng trả lời một câu */
-  return function ask(question, placeholder, optional = false) {
+    function ask(question, placeholder, optional = false) {
     input.value = previous = '';
     computer.setQuestion(question, placeholder);
     zoomer.zoomOut(); // cần bàn phím: thu camera ra
     input.focus();
     return new Promise((done) => (resolve = { done, optional }));
-  };
+  }
+  ask.destroy = () => { dead = true; };
+  return ask;
 }

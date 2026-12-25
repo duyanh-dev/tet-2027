@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import { glass } from './materials.js';
-import { createLiquidText } from './liquidText.js';
 import { createPhotoStage } from './photoStage.js';
 
 const FLASH = '#fff6e8';   // màu chớp sáng phẳng, như đèn máy ảnh ở preloader
 const INK = 0x0b0907;      // nền đen ấm phẳng, chỉ dùng khi preloader không có ảnh
+const SOUND = true;        // bật/tắt âm thanh của phần mở màn (giọt nước, chớp máy ảnh...)
+const CAPTION = 'TẾT 2027';// dòng phụ dưới tiêu đề; để '' nếu không muốn
 
 /** Khối nước kính: 9 giọt tự hoà vào nhau (metaball). Giọt trong suốt, không màu */
 export function createLiquid(resolution) {
@@ -69,6 +70,106 @@ function hairline() {
   return el;
 }
 
+/**
+ * Âm thanh phần mở màn, tổng hợp bằng Web Audio (không cần file): giọt nước, nước bắn, lấp lánh, tiếng chuông kính,
+ * tiếng hút, chớp máy ảnh. Trả về null nếu tắt hoặc trình duyệt không hỗ trợ. mute() để tắt ngay (khi bấm bỏ qua).
+ */
+function createSfx() {
+  if (!SOUND) return null;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  let ctx;
+  try { ctx = new AC(); } catch { return null; }
+  ctx.resume?.().catch(() => {});
+  const out = ctx.createGain();
+  out.gain.value = 0.55;
+  out.connect(ctx.destination);
+  const sr = ctx.sampleRate;
+
+  /** buffer nhiễu trắng dài sec giây */
+  const noise = (sec) => {
+    const b = ctx.createBuffer(1, Math.floor(sr * sec), sr);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  };
+  /** tiếng "tách" của giọt nước: sin trượt từ f0 xuống f1, tắt nhanh */
+  const plop = (f0, f1, dur, vol, at = 0) => {
+    const t = ctx.currentTime + at;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    const g = ctx.createGain();
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.05);
+  };
+  /** nhiễu lọc dải, quét tần số từ f0 tới f1 và to dần rồi nhỏ dần */
+  const sweep = (f0, f1, dur, vol, q = 3) => {
+    const t = ctx.currentTime;
+    const s = ctx.createBufferSource(); s.buffer = noise(dur + 0.2);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(out); s.start(t);
+  };
+  return {
+    /** giọt kính lớn lên: một nhịp trầm phồng lên rồi "tách" */
+    drop() {
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 58;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4, t + 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+      o.connect(g).connect(out); o.start(t); o.stop(t + 1.6);
+      plop(1000, 220, 0.25, 0.45, 0.85);
+    },
+    /** giọt tách ra: nhiều tiếng nước bắn ngẫu nhiên */
+    splash() { for (let i = 0; i < 6; i++) plop(700 + Math.random() * 900, 160 + Math.random() * 120, 0.12 + Math.random() * 0.1, 0.16 + Math.random() * 0.14, i * 0.07 + Math.random() * 0.04); },
+    /** chữ chảy ra: tiếng lấp lánh nhẹ quét lên cao */
+    shimmer() { sweep(900, 6000, 1.8, 0.12, 4); },
+    /** vệt sáng quét qua chữ: tiếng chuông kính */
+    chime() {
+      const t = ctx.currentTime;
+      [[1568, 0.07], [2349, 0.04]].forEach(([f, v]) => {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+        o.connect(g).connect(out); o.start(t); o.stop(t + 1.9);
+      });
+    },
+    /** giọt tụ lại hút chữ: tiếng gió ngược, từ cao xuống thấp */
+    suck() { sweep(4200, 260, 1.5, 0.3, 1.5); },
+    /** tiếng bấm máy ảnh: cạch – cạch */
+    shutter() {
+      const b = ctx.createBuffer(1, Math.floor(sr * 0.3), sr);
+      const x = b.getChannelData(0);
+      for (let i = 0; i < x.length; i++) {
+        const t = i / sr, t2 = t - 0.075;
+        x[i] = (Math.random() * 2 - 1) * 0.9 * Math.exp(-t / 0.004) + Math.sin(6.2832 * 150 * t) * 0.5 * Math.exp(-t / 0.02)
+          + (t2 > 0 ? (Math.random() * 2 - 1) * 0.6 * Math.exp(-t2 / 0.005) + Math.sin(6.2832 * 110 * t2) * 0.3 * Math.exp(-t2 / 0.025) : 0);
+      }
+      const s = ctx.createBufferSource(); s.buffer = b;
+      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 180;
+      s.connect(f).connect(out); s.start();
+    },
+    /** tiếng thịch trầm khi giọt vỡ */
+    thunk() {
+      const b = ctx.createBuffer(1, Math.floor(sr * 0.4), sr);
+      const x = b.getChannelData(0);
+      for (let i = 0; i < x.length; i++) {
+        const t = i / sr;
+        x[i] = Math.sin(6.2832 * 60 * t) * 0.9 * Math.exp(-t / 0.1) + (Math.random() * 2 - 1) * 0.25 * Math.exp(-t / 0.01);
+      }
+      const s = ctx.createBufferSource(); s.buffer = b;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420;
+      s.connect(f).connect(out); s.start();
+    },
+    /** tắt tiếng ngay (khi bấm bỏ qua) */
+    mute() { out.gain.value = 0; },
+    /** đóng bộ âm thanh sau khi các tiếng cuối tắt hẳn */
+    close() { setTimeout(() => ctx.close().catch(() => {}), 4000); },
+  };
+}
+
 /** Đặt khối nước ngay giữa khung nhìn */
 function place(liquid, camera) {
   liquid.mesh.position.set(0, 2.5, 1.5);
@@ -78,112 +179,113 @@ function place(liquid, camera) {
 }
 
 /**
- * Mở màn, nối liền với preloader. Nền là chính tấm ảnh chính mà preloader vừa dừng lại (cùng độ zoom, cùng màu),
- * nên khi lớp ảnh của preloader tan đi, bên dưới là cùng một bức ảnh: không có điểm cắt.
- * 1) Letterbox trượt vào, ảnh vẫn zoom chậm. Một đường kẻ mảnh giãn ra từ giữa rồi co thành một điểm.
- * 2) Từ điểm đó một giọt kính TRONG SUỐT lớn lên và bẻ cong bức ảnh, rồi tách thành nhiều giọt văng ra.
- * 3) Ảnh nền nhoè dần như đổi tiêu cự; chữ "Hello, Spring" bằng kính mờ chảy ra từ giữa, camera trôi nhẹ tạo chiều sâu.
- * 4) Giữ nguyên logic liquid cũ: giọt tụ lại hút chữ vào giữa → phồng lên → vỡ ra.
- *    Chớp sáng như đèn máy ảnh, cảnh Tết hiện ra ngay phía sau.
+ * Mở màn "xuyên qua chữ", nối liền với preloader.
+ * Nền là chính tấm ảnh chính mà preloader vừa dừng lại (cùng độ zoom, cùng màu) nên không có điểm cắt.
+ * 1) Letterbox trượt vào. Một đường kẻ mảnh giãn ra từ giữa; từ đường kẻ đó các chữ "Hello, Spring" chảy ra như nước,
+ *    mỗi chữ là một ô cửa kính lỏng nhìn xuyên vào thế giới Tết 3D phía sau; camera trôi nên thế giới trong chữ lệch theo (thị sai).
+ *    Ảnh nền nhoè dần như đổi tiêu cự, nước gợn trên ảnh, một vệt sáng quét qua chữ.
+ * 2) Camera lao vào bụng chữ "o" (như lao vào số 6 ở preloader): chữ phóng to, ảnh nền lùi lại chậm hơn,
+ *    đến khi lỗ chữ phủ kín màn hình và chỉ còn thế giới Tết. Giọt kính phồng lên rồi vỡ ra, máy tính phóng to vào chỗ.
+ * Có âm thanh tổng hợp cho từng nhịp.
  */
 export function playOpening({ scene, camera, computer, world, liquid }) {
-  const stage = createPhotoStage(camera);            // nền ảnh (null nếu preloader không có ảnh)
-  if (stage) scene.add(stage.mesh);
-  const title = createLiquidText('Hello, Spring', camera.aspect < 0.8 ? 5.4 : 7.4, stage?.uniforms ?? null);
-  title.mesh.position.set(0, 2.5, -0.5);
-  title.mesh.quaternion.copy(camera.quaternion);
-  scene.add(title.mesh);
-  const u = title.uniforms;
-  u.uAppear.value = 0;
-  u.uReveal.value = 0;
+  const stage = createPhotoStage(camera, 'Hello, Spring', CAPTION);
+  if (!stage) return fallbackOpening({ camera, computer, world, liquid });   // preloader không có ảnh: mở màn đơn giản
+  scene.add(stage.mesh);
+  const sfx = createSfx();
+  const u = stage.uniforms;
 
-  const prevBg = scene.background;
-  if (!stage) scene.background = new THREE.Color(INK);
   const base = camera.position.clone();
-  const cam = { ox: 0, oy: 0, oz: 0 };               // camera trôi nhẹ để các lớp lệch nhau, có chiều sâu
+  const cam = { ox: 0, oy: 0, oz: 0 };               // camera trôi nhẹ để thế giới trong chữ lệch theo
   const tick = () => {
     u.uTime.value = performance.now() / 1000;
-    stage?.update();
+    stage.update();
     camera.position.set(base.x + cam.ox, base.y + cam.oy, base.z + cam.oz);
+    u.uShift.value.set(cam.ox * 0.015, cam.oy * 0.015);   // ảnh nền ở xa nên lệch ít hơn thế giới trong chữ
   };
   gsap.ticker.add(tick);
 
-  place(liquid, camera);
-  liquid.state.spread = 0;
-  liquid.mesh.scale.setScalar(0.1);                  // giọt bắt đầu từ một điểm
+  computer.group.visible = world.group.visible = true;    // thế giới Tết đã ở phía sau, chỉ nhìn thấy qua các ô chữ
+  computer.group.scale.setScalar(0.82);
   const line = hairline();
   const bars = letterbox(camera);
-  const white = flash();
   const skip = document.querySelector('#skip');
   skip.hidden = false;
   bars.open();
-  if (stage) {                                        // ảnh nền zoom cùng nhịp với phần đẩy vào cuối của preloader, rồi tiếp tục chậm
-    gsap.to(stage.uniforms.uZoom, { value: 1.15, duration: 1.6, ease: 'power2.in' });
-    gsap.to(stage.uniforms.uZoom, { value: 1.22, duration: 10, ease: 'none', delay: 1.6 });
-  }
+  gsap.to(u.uZoom, { value: 1.15, duration: 1.6, ease: 'power2.in' });          // ảnh nền zoom cùng nhịp phần đẩy vào cuối của preloader
+  gsap.to(u.uZoom, { value: 1.22, duration: 10, ease: 'none', delay: 1.6 });
   return new Promise((resolve) => {
     const done = () => {
       gsap.ticker.remove(tick);
-      gsap.killTweensOf(cam);
-      if (stage) { gsap.killTweensOf(stage.uniforms.uZoom); scene.remove(stage.mesh); stage.dispose(); }
+      gsap.killTweensOf([cam, u.uZoom]);
+      scene.remove(stage.mesh);
+      stage.dispose();
       camera.position.copy(base);
-      scene.remove(title.mesh);
-      title.mesh.geometry.dispose();
-      title.mesh.material.dispose();
-      scene.background = prevBg;
+      computer.group.scale.setScalar(1);
       line.remove();
       bars.remove();
-      white.remove();
+      sfx?.close();
       liquid.mesh.visible = false;
       skip.hidden = true;
       resolve();
     };
-    const PULL = 4.6;   // lúc giọt bắt đầu tụ lại hút chữ vào
+    const DIVE = 4.4;       // lúc bắt đầu lao vào bụng chữ "o"
+    const DIVE_D = 3.4;     // thời gian lao vào
     const tl = gsap.timeline({ onComplete: done, delay: 0.5 })   // chờ lớp ảnh của preloader tan bớt
-      // — camera trôi ngang và tiến nhẹ suốt đoạn chữ; hết đoạn này sẽ trả về chỗ cũ khi chớp sáng —
-      .fromTo(cam, { ox: -0.45, oy: 0.05, oz: 0 }, { ox: 0.45, oy: -0.05, oz: -0.8, duration: 7.8, ease: 'sine.inOut' }, 0)
-      // — 1) đường kẻ mảnh giãn ra từ giữa rồi co thành một điểm —
+      // — camera trôi ngang suốt đoạn chữ, rồi trả về chỗ cũ êm ái trong lúc lao vào —
+      .fromTo(cam, { ox: -0.6, oy: 0.1, oz: 0 }, { ox: 0.6, oy: -0.1, oz: -0.6, duration: DIVE, ease: 'sine.inOut' }, 0)
+      .to(cam, { ox: 0, oy: 0, oz: 0, duration: DIVE_D, ease: 'power2.inOut' }, DIVE)
+      // — 1) đường kẻ mảnh giãn ra từ giữa, chữ chảy ra từ đường kẻ đó —
       .fromTo(line, { scaleX: 0, opacity: 1 }, { scaleX: 1, duration: 0.9, ease: 'expo.out' }, 0)
-      .to(line, { scaleX: 0, duration: 0.5, ease: 'power3.in' }, 0.7)
-      // — 2) giọt kính trong suốt lớn lên từ điểm đó, rồi tách thành nhiều giọt văng ra —
-      .to(liquid.mesh.scale, { x: 4, y: 4, z: 4, duration: 1.5, ease: 'expo.out' }, 1)
-      .to(liquid.state, { spread: 1, duration: 1.7, ease: 'expo.out' }, 1.9)
-      // — 3) nền ảnh đổi tiêu cự (nhoè dần, tối nhẹ), chữ kính chảy ra từ giữa, vệt sáng quét qua —
-      .to(stage ? stage.uniforms.uBg : {}, { value: 2.2, duration: 2.6, ease: 'sine.inOut' }, 1.6)
-      .to(stage ? stage.uniforms.uDim : {}, { value: 0.8, duration: 2.6, ease: 'sine.inOut' }, 1.6)
-      .fromTo(u.uAppear, { value: 0 }, { value: 1, duration: 0.6, ease: 'power2.out' }, 2)
-      .fromTo(u.uReveal, { value: 0 }, { value: 1, duration: 2.4, ease: 'power3.out' }, 2)
-      .fromTo(u.uBlur, { value: 1 }, { value: 0.08, duration: 2.2, ease: 'expo.out' }, 2)
-      .fromTo(u.uWarp, { value: 2.4 }, { value: 0.45, duration: 2.4, ease: 'power2.out' }, 2)
-      .fromTo(title.mesh.scale, { x: 1.12, y: 1.12, z: 1.12 }, { x: 1, y: 1, z: 1, duration: 3.6, ease: 'expo.out' }, 2)
-      .fromTo(u.uSweep, { value: -0.6 }, { value: 1.6, duration: 1.4, ease: 'power1.inOut' }, 3.4)
-      // — 4) giọt tụ lại: chữ bị hút vào giữa, nhoè ra và tan (giữ nguyên logic cũ) —
-      .to(liquid.state, { spread: 0, duration: 2, ease: 'power2.inOut' }, PULL - 0.3)
-      .to(u.uPull, { value: 1, duration: 1.4, ease: 'power3.in' }, PULL)
-      .to(u.uBlur, { value: 0.85, duration: 1.4, ease: 'power2.in' }, PULL)
-      .to(u.uAppear, { value: 0, duration: 0.5, ease: 'power2.in' }, PULL + 0.9)
-      .to(liquid.mesh.scale, { x: 7, y: 7, z: 7, duration: 1.3, ease: 'power3.in' }, '+=0.3')
-      // chớp sáng như đèn máy ảnh, che đúng lúc đổi cảnh
-      .to(white, { opacity: 1, duration: 0.45, ease: 'power2.in' }, '-=0.5')
-      .call(() => {
-        gsap.killTweensOf(cam);
-        cam.ox = cam.oy = cam.oz = 0;
-        if (stage) stage.mesh.visible = false;
-        scene.background = prevBg;
-        title.mesh.visible = false;
-        bars.remove();
-        computer.group.visible = world.group.visible = true;
-      })
-      .to(liquid.state, { spread: 1.25, duration: 1.4, ease: 'power3.out' })
-      .to(liquid.mesh.scale, { x: 12, y: 12, z: 12, duration: 1.4, ease: 'power2.out' }, '<')
-      .to(white, { opacity: 0, duration: 1.6, ease: 'sine.inOut' }, '<')
-      .fromTo(computer.group.scale, { x: 0.82, y: 0.82, z: 0.82 }, { x: 1, y: 1, z: 1, duration: 2, ease: 'expo.out' }, '<');
-    skip.onclick = () => tl.progress(1);
+      .to(line, { opacity: 0, duration: 0.8, ease: 'power2.out' }, 0.9)
+      .call(() => { sfx?.drop(); stage.ripple([0.5, 0.5], 1.0, 2.6); }, null, 0.8)
+      .call(() => { sfx?.splash(); stage.ripple([0.5, 0.5], 0.7, 2.4); }, null, 1.9)
+      .call(() => sfx?.shimmer(), null, 0.7)
+      .fromTo(u.uReveal, { value: 0 }, { value: 1, duration: 2.6, ease: 'power3.out' }, 0.7)
+      .fromTo(u.uBlur, { value: 1 }, { value: 0.08, duration: 2.4, ease: 'expo.out' }, 0.7)
+      .fromTo(u.uWarp, { value: 2.4 }, { value: 0.45, duration: 2.6, ease: 'power2.out' }, 0.7)
+      // — nền ảnh đổi tiêu cự (nhoè dần, tối nhẹ) để thế giới trong chữ nổi lên, vệt sáng quét qua chữ —
+      .to(u.uBg, { value: 2.0, duration: 2.6, ease: 'sine.inOut' }, 1)
+      .to(u.uDim, { value: 0.78, duration: 2.6, ease: 'sine.inOut' }, 1)
+      .call(() => sfx?.chime(), null, 3)
+      .fromTo(u.uSweep, { value: -0.6 }, { value: 1.6, duration: 1.5, ease: 'power1.inOut' }, 3)
+      // — 2) lao vào bụng chữ "o": letterbox mở ra, chữ phóng to, ảnh nền lùi lại chậm hơn —
+      .call(() => { sfx?.suck(); bars.close(); }, null, DIVE - 0.1)
+      .to(stage.dive, { lz: stage.lzMax, duration: DIVE_D, ease: 'power3.in' }, DIVE)
+      .fromTo(computer.group.scale, { x: 0.82, y: 0.82, z: 0.82 }, { x: 1, y: 1, z: 1, duration: 3, ease: 'expo.out' }, DIVE + 1)
+      // giọt kính phồng lên khi lỗ chữ sắp phủ kín màn hình
+      .call(() => { place(liquid, camera); liquid.state.spread = 0; liquid.mesh.scale.setScalar(0.1); }, null, DIVE + 1.6)
+      .to(liquid.mesh.scale, { x: 7, y: 7, z: 7, duration: 1.8, ease: 'power3.in' }, DIVE + 1.6)
+      // lỗ chữ đã phủ kín màn hình: chỉ còn thế giới Tết; giọt kính vỡ ra rồi tan
+      .call(() => { sfx?.splash(); sfx?.thunk(); stage.mesh.visible = false; }, null, DIVE + DIVE_D)
+      .to(liquid.state, { spread: 1.25, duration: 1.4, ease: 'power3.out' }, DIVE + DIVE_D)
+      .to(liquid.mesh.scale, { x: 12, y: 12, z: 12, duration: 1.4, ease: 'power2.out' }, DIVE + DIVE_D)
+      .to(liquid.mesh.scale, { x: 0.01, y: 0.01, z: 0.01, duration: 1.2, ease: 'power3.inOut' }, DIVE + DIVE_D + 1.2);
+    skip.onclick = () => { sfx?.mute(); tl.progress(1); };
   });
 }
 
-/** Kết: giọt nước ôm lấy máy tính rồi tan, nhường chỗ cho lá thư. Dùng cùng lớp chớp sáng phẳng. */
-export async function playOutro({ camera, computer, liquid }) {
+/** Mở màn đơn giản khi preloader không có ảnh: thế giới hiện ra, giọt kính phồng lên rồi vỡ ra sau một cú chớp sáng */
+function fallbackOpening({ camera, computer, world, liquid }) {
+  const white = flash();
+  place(liquid, camera);
+  liquid.state.spread = 0;
+  liquid.mesh.scale.setScalar(0.1);
+  return new Promise((resolve) => {
+    gsap.timeline({ onComplete: () => { white.remove(); liquid.mesh.visible = false; resolve(); } })
+      .to(liquid.mesh.scale, { x: 7, y: 7, z: 7, duration: 1.3, ease: 'power3.in' })
+      .to(white, { opacity: 1, duration: 0.4, ease: 'power2.in' }, '-=0.4')
+      .call(() => { computer.group.visible = world.group.visible = true; })
+      .to(liquid.state, { spread: 1.25, duration: 1.4, ease: 'power3.out' })
+      .to(liquid.mesh.scale, { x: 12, y: 12, z: 12, duration: 1.4, ease: 'power2.out' }, '<')
+      .to(white, { opacity: 0, duration: 1.4, ease: 'sine.inOut' }, '<')
+      .fromTo(computer.group.scale, { x: 0.82, y: 0.82, z: 0.82 }, { x: 1, y: 1, z: 1, duration: 2, ease: 'expo.out' }, '<');
+  });
+}
+
+/** Kết: giọt nước ôm lấy máy tính rồi tan, nhường chỗ cho lá thư. Dùng cùng lớp chớp sáng phẳng.
+ *  onCover (tuỳ chọn) được gọi đúng lúc lớp chớp sáng che kín màn hình, để code bên ngoài đổi cảnh/mount theme. */
+export async function playOutro({ camera, computer, liquid, onCover }) {
   place(liquid, camera);
   const white = flash();
   await gsap.timeline()
@@ -191,7 +293,7 @@ export async function playOutro({ camera, computer, liquid }) {
     .to(computer.group.scale, { x: 0.1, y: 0.1, z: 0.1, duration: 1, ease: 'power3.in' }, '-=0.8')
     .to(liquid.mesh.scale, { x: 8, y: 8, z: 8, duration: 1, ease: 'power3.in' })
     .to(white, { opacity: 1, duration: 0.6, ease: 'power2.in' }, '<0.3')
-    .call(() => (computer.group.visible = false))
+    .call(() => { computer.group.visible = false; onCover?.(); })   // màn chớp sáng đã che kín: báo cho code bên ngoài đổi cảnh
     .to(liquid.state, { spread: 1.3, duration: 1.2, ease: 'power3.out' })
     .to(white, { opacity: 0, duration: 1.2, ease: 'sine.inOut' }, '<');
   liquid.mesh.visible = false;

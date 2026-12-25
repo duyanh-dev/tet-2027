@@ -227,5 +227,6 @@ export function createComputer() {
     screenUp: () => desktop.up(),
     screenClick: (u, v, opts) => desktop.click(u * W, v * H, opts),
     screenHover: (u, v) => desktop.hover(u == null ? null : u * W, v * H),
+        audio: desktop.audio,
   };
 }
