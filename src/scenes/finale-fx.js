@@ -105,6 +105,10 @@ export function cinema({ scene, camera, canvas, audio }) {
   .fx-look div{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
   #letter{opacity:0!important}#letter,#letter *{pointer-events:none!important}
   .cine-skip{display:none!important}.cine-cap{bottom:calc(6px + env(safe-area-inset-bottom))!important}
+  .fx-acts{gap:44px!important;align-items:center;animation:fxup 1.2s .4s both}
+  .fx-act{background:none;border:0;padding:12px 2px;cursor:pointer;color:#f3e4c4;font:italic 400 16px Georgia,'Times New Roman',serif;letter-spacing:.06em;text-shadow:0 1px 8px #000;background-image:linear-gradient(#e6c27e,#e6c27e);background-repeat:no-repeat;background-position:50% 80%;background-size:22px 1px;transition:background-size .5s cubic-bezier(.2,.8,.2,1),color .3s,letter-spacing .5s}
+  .fx-act:hover,.fx-act:focus-visible{background-size:100% 1px;color:#fff;letter-spacing:.11em;outline:none}
+  @keyframes fxup{from{opacity:0;transform:translateY(14px)}}
   .fx-btn{font:600 14px 'Be Vietnam Pro',sans-serif;color:#fff1d6;background:#3a1512cc;border:1px solid #e8b04a;border-radius:6px;padding:11px 20px;cursor:pointer}
   .fx-gate{position:fixed;left:50%;bottom:16vh;translate:-50% 0;z-index:41;box-shadow:0 0 28px #e8b04a88}
   .fx-hud{position:fixed;left:14px;top:calc(6.5vh + env(safe-area-inset-top));z-index:23;display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:#fff1d6;font:13px 'Be Vietnam Pro',sans-serif}`;
@@ -113,6 +117,16 @@ export function cinema({ scene, camera, canvas, audio }) {
   canvas.style.touchAction = 'none';
 
   const look = { x: 0, y: 0 }, aim = { x: 0, y: 0 };
+  const shots = [];
+  let film = null;
+  scene.onBeforeRender = () => shots.forEach((f) => f());
+  const path3 = (pts) => new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, 'centripetal');
+  // đi theo đường quay, rồi hoà dần về máy quay gốc của phim (w = 0..1)
+  const direct = (eye, at, u, w, rest) => {
+    if (w >= 1) return;
+    const p = eye.getPoint(u).lerp(camera.position, w), l = at.getPoint(u).lerp(rest, w);
+    camera.position.copy(p); camera.lookAt(l); camera.updateMatrixWorld();
+  };
   let stage, hero, drag = null;
   const ray = new THREE.Raycaster();
   const cast = (e, objs) => {
@@ -217,6 +231,41 @@ export function cinema({ scene, camera, canvas, audio }) {
       open += ((k < 0.999 ? 1 : 0) - open) * 0.12;
       door.rotation.z = -1.15 * open;
     };
+    const brassP = phys({ color: 0xc79a52, metalness: 1, roughness: 0.3 }), gears = [];
+    const gear = (y, z, r, dir) => {
+      const g = new THREE.Group(); g.position.set(0.79, y, z); g.rotation.y = Math.PI / 2; p.add(g);
+      add(g, new THREE.TorusGeometry(r, 0.016, 8, 40), brassP);
+      const teeth = Math.round(r * 130);
+      for (let i = 0; i < teeth; i++) { const a = (i / teeth) * 6.283; add(g, new THREE.BoxGeometry(0.03, 0.022, 0.035), brassP, Math.cos(a) * (r + 0.025), Math.sin(a) * (r + 0.025), 0).rotation.z = a; }
+      for (let i = 0; i < 4; i++) add(g, new THREE.BoxGeometry(r * 2, 0.02, 0.02), brassP).rotation.z = i * 0.785;
+      add(g, new THREE.CylinderGeometry(0.035, 0.035, 0.07, 20).rotateX(Math.PI / 2), steel);
+      gears.push({ g, speed: dir / r });
+    };
+    gear(1.48, -0.42, 0.12, 1); gear(1.47, -0.19, 0.08, -1); gear(1.48, 0.08, 0.14, 1);
+    for (let i = 0; i < 48; i++) { const a = (i / 48) * 6.283; bar(p, 0.022, 0.022, 0.2, black, Math.cos(a) * 0.345, 0.95 + Math.sin(a) * 0.345, -0.95); }
+    for (let i = 0; i < 8; i++) bar(p, 0.7, 0.025, 0.5, i % 2 ? black : paint, -0.2, 1.62 + i * 0.045, 0.1); // cánh tản nhiệt
+    [-0.68, 0.72].forEach((z) => add(p, new THREE.TubeGeometry(path3([[0.1, 2.45, z - 0.11], [0.12, 1.55, z * 0.5 - 0.08], [0.12, 1.45, z * 0.5 + 0.08], [0.1, 2.45, z + 0.11]]), 60, 0.014, 6), black));
+    [[0.45, 0.72], [1.46, 0.72], [0.45, -0.66], [1.46, -0.66], [1.46, 0.45]].forEach(([y, z]) => { cyl(0.028, 0.04, steel, 0.77, y, z, 'x'); bar(p, 0.008, 0.006, 0.04, black, 0.792, y, z); });
+    [-0.3, -0.12, 0.06].forEach((z, i) => { cyl(0.04, 0.05, steel, 0.79, 0.47, z, 'x'); const lever = bar(p, 0.16, 0.025, 0.025, steel, 0.85, 0.47, z); lever.rotation.z = i ? -0.45 : 0.45; });
+    add(p, new THREE.SphereGeometry(0.035, 16, 12), new THREE.MeshBasicMaterial({ color: 0xff3b24 }), 0.79, 0.47, 0.3);
+    add(p, new THREE.PlaneGeometry(0.62, 0.11), new THREE.MeshStandardMaterial({ metalness: 0.8, roughness: 0.35, map: tex(496, 88, (c) => { c.fillStyle = '#c9a45e'; c.fillRect(0, 0, 496, 88); c.strokeStyle = '#3a2a10'; c.lineWidth = 4; c.strokeRect(8, 8, 480, 72); c.fillStyle = '#2a1c08'; c.textAlign = 'center'; c.font = '700 36px Georgia, serif'; c.fillText('XUÂN · 16mm · 2027', 248, 56); }) }), 0.772, 0.3, -0.45).rotation.y = Math.PI / 2;
+    add(p, new THREE.TubeGeometry(path3([[-0.4, 0.3, 0.85], [-0.5, 0.05, 1.3], [-1.2, 0.03, 1.2], [-2.3, 0.03, 0.4]]), 60, 0.035, 8), black);
+    const rim = new THREE.PointLight(0x6fa8ff, 9, 7, 1.6); rim.position.set(-1.6, 2.4, -1.4); p.add(rim);
+
+    // cú máy: cận ống kính → lướt lên cuộn phim → bánh răng → lùi ra toàn cảnh
+    const room = p.parent, ox = room.position.x, oz = p.position.z;
+    const rel = (list) => path3(list.map(([x, y, z]) => [ox + x, y, oz + z]));
+    const eye = rel([[0.55, 1.05, -2.7], [1.45, 1.25, -1.9], [2.1, 2.7, -1.1], [2.1, 2.55, 0.9], [1.75, 1.6, 0.15], [3.1, 2.4, 2.2]]);
+    const at = rel([[0, 0.95, -1.55], [0, 0.95, -1.35], [0, 2.4, -0.68], [0, 2.3, 0.5], [0.6, 1.45, -0.15], [0, 1.6, 0]]);
+    const rest = new THREE.Vector3(ox, 1.6, oz);
+    let start = 0;
+    shots.push(() => {
+      if (!room.visible) { start = 0; return; }
+      start ||= performance.now();
+      const s = (performance.now() - start) / 1000, u = Math.min(1, s / 4.6);
+      direct(eye, at, u, THREE.MathUtils.smoothstep(s, 4.2, 5.2), rest);
+      gears.forEach(({ g, speed }) => (g.rotation.z += 0.004 * speed * (1 + THREE.MathUtils.smoothstep(s, 0.3, 2) * 1.5)));
+    });
     glowLamp = () => { loadTape(); const k = lens ? Math.max(0, lens.material.color.r - 0.13) : 0; hot.color.setRGB(0.1 + k * 1.2, 0.05 + k * 0.6, 0.02 + k * 0.2); lamp.intensity = k * 9; };
   });
 
@@ -437,11 +486,31 @@ export function cinema({ scene, camera, canvas, audio }) {
     // dấu sáp nhỏ, lì, dập nổi một bông mai
     const wax = phys({ color: 0x6e1c1a, roughness: 0.52, clearcoat: 0.25, emissive: 0x1c0303 });
     const seal = new THREE.Group(); flap.add(seal);
-    const blob = new THREE.Shape(Array.from({ length: 36 }, (_, i) => { const t = (i / 36) * 6.283, r = 0.07 + Math.sin(t * 3 + 1) * 0.003 + rnd(0.0025); return new THREE.Vector2(Math.cos(t) * r, Math.sin(t) * r); }));
-    add(seal, new THREE.ExtrudeGeometry(blob, { depth: 0.004, bevelSize: 0.008, bevelThickness: 0.007, bevelSegments: 4 }), wax).rotation.y = Math.PI;
-    add(seal, new THREE.TorusGeometry(0.047, 0.0035, 8, 48), wax, 0, 0, -0.012);
-    for (let i = 0; i < 5; i++) { const t = (i / 5) * 6.283 + 1.57; add(seal, new THREE.SphereGeometry(0.014, 16, 10), wax, Math.cos(t) * 0.022, Math.sin(t) * 0.022, -0.011).scale.z = 0.4; }
-    add(seal, new THREE.SphereGeometry(0.007, 12, 8), phys({ color: 0xb8893e, metalness: 1, roughness: 0.35 }), 0, 0, -0.016);
+    const sealB = new THREE.Group(); env.add(sealB);
+    [seal, sealB].forEach((half, n) => {
+      const pts = Array.from({ length: 19 }, (_, i) => { const t = -1.571 + n * 3.1416 + (i / 18) * 3.1416, r = 0.072 + rnd(0.003); return new THREE.Vector2(Math.cos(t) * r, Math.sin(t) * r); });
+      [0.035, 0, -0.03].forEach((y, i) => pts.push(new THREE.Vector2((i % 2 ? -1 : 1) * 0.009, n ? -y : y)));
+      add(half, new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.004, bevelSize: 0.006, bevelThickness: 0.007, bevelSegments: 4 }), wax).rotation.y = Math.PI;
+    });
+    for (let i = 0; i < 5; i++) { const t = (i / 5) * 6.283 + 1.57; add(Math.cos(t) > 0 ? sealB : seal, new THREE.SphereGeometry(0.014, 16, 10), wax, Math.cos(t) * 0.022, Math.sin(t) * 0.022, -0.012).scale.z = 0.4; }
+    let raw = 0, broken = false, ac, last = 0;
+    const crumbs = [];
+    const rustle = (speed) => {
+      if (speed < 2 || performance.now() - last < 75) return;
+      last = performance.now(); ac ||= new AudioContext(); ac.resume();
+      const buf = ac.createBuffer(1, ac.sampleRate * 0.11, ac.sampleRate), data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.sin((i / data.length) * Math.PI) ** 2 * (Math.random() < 0.3 ? 1 : 0.35);
+      const src = ac.createBufferSource(), filter = ac.createBiquadFilter(), gain = ac.createGain();
+      src.buffer = buf; filter.type = 'bandpass'; filter.frequency.value = 2600 + rnd(2400); gain.gain.value = Math.min(0.22, speed / 90);
+      src.connect(filter).connect(gain).connect(ac.destination); src.start();
+    };
+    const crack = () => {
+      broken = true; audio.clunk(); navigator.vibrate?.(18);
+      for (let i = 0; i < 14; i++) crumbs.push({ m: add(env, new THREE.TetrahedronGeometry(0.006 + rnd(0.01)), wax, rnd(0.06) - 0.03, b - 0.6, -0.04), v: new V3(rnd(0.6) - 0.3, rnd(0.5), -rnd(0.3)) });
+      gsap.fromTo(env.scale, { x: 1.035, y: 0.975 }, { x: 1, y: 1, duration: 0.7, ease: 'elastic.out(1, 0.35)' });
+      gsap.to(sealB.position, { y: sealB.position.y - 0.014, duration: 0.25 });
+    };
+    const drop = add(root, new THREE.PlaneGeometry(2.3, 2.7), flat({ map: glow, color: 0x000000, transparent: true, opacity: 0, depthWrite: false }), 0.08, -0.12, -0.2);
     const bendFlap = (o) => {
       const p = lidGeo.attributes.position, L = 0.68;
       let y = 0, z = 0;
@@ -486,12 +555,14 @@ export function cinema({ scene, camera, canvas, audio }) {
 
     // ---- chỉ dẫn không chữ: đốm sáng lướt theo đúng động tác ----
     const hint = new THREE.Group(); hint.renderOrder = 20; root.add(hint);
-    const hintMats = [flat({ map: glow, color: 0xffd9a0, transparent: true, depthTest: false, depthWrite: false }), flat({ color: 0xfff0d0, transparent: true, depthTest: false, depthWrite: false })];
-    add(hint, new THREE.PlaneGeometry(0.22, 0.22), hintMats[0]); add(hint, new THREE.RingGeometry(0.052, 0.062, 40), hintMats[1]);
+    const tipTex = tex(128, 128, (c) => { const ring = (w, col, r) => { c.lineWidth = w; c.strokeStyle = col; c.beginPath(); c.arc(64, 64, r, 0, 7); c.stroke(); }; ring(10, 'rgba(20,8,4,.55)', 42); ring(3.5, '#fff', 42); c.fillStyle = '#1a0a05'; c.beginPath(); c.arc(64, 64, 11, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(64, 64, 7, 0, 7); c.fill(); });
+    const hintMats = Array.from({ length: 12 }, () => flat({ map: tipTex, transparent: true, depthTest: false, depthWrite: false }));
+    const dots = hintMats.map((m, i) => { const d = add(hint, new THREE.PlaneGeometry(0.17, 0.17), m); d.renderOrder = 30 - i; return d; });
     const paths = { find: [-0.45, -0.82, 0.45, -0.82], flap: [0, -0.08, 0, 0.5], pull: [0, 0.3, 0, 0.95], open2: [0, -0.1, 0, -0.72], open1: [0, 0.1, 0, 0.72], read: [0.56, -0.84, 0.56, -0.84] };
 
     const ui = el('div', 'fx-look'), row = document.createElement('div');
-    const btn = (label, onclick) => row.append(Object.assign(document.createElement('button'), { className: 'fx-btn', textContent: label, onclick }));
+    row.className = 'fx-acts';
+    const btn = (label, onclick) => row.append(Object.assign(document.createElement('button'), { className: 'fx-act', textContent: label, onclick }));
     const again = [...L.querySelectorAll('button')].find((x) => x.textContent.includes('Viết lại'));
     if (again) btn('Viết lại từ đầu', () => again.click());
     btn('Đặt thư xuống', () => [...L.querySelectorAll('button')].pop()?.click());
@@ -508,13 +579,18 @@ export function cinema({ scene, camera, canvas, audio }) {
     ui.onpointermove = (e) => {
       if (!act) return;
       const dx = e.clientX - prev.clientX, dy = e.clientY - prev.clientY; prev = e; moved += Math.abs(dx) + Math.abs(dy);
-      if (act === 'flap') open = THREE.MathUtils.clamp(open - dy / 200, 0, 1);
+      rustle(Math.hypot(dx, dy) * (act === 'turn' ? 0.3 : 1));
+      if (act === 'flap') {
+        raw = THREE.MathUtils.clamp(raw - dy / 220, 0, 1);
+        if (!broken && raw > 0.3) crack();
+        open = broken ? raw : raw * 0.1; // sáp còn dính thì nắp ghì lại
+      }
       else if (act === 'pull') pull = THREE.MathUtils.clamp(pull - dy / 280, 0, 1);
       else if (act === 'unfold') { part = THREE.MathUtils.clamp(part + (mode === 'open2' ? dy : -dy) / 260, 0, 1); st[mode === 'open2' ? 't2' : 't1'] = 1 - part; }
       else { ry += dx / 110; rx = THREE.MathUtils.clamp(rx + dy / 200, -0.7, 0.7); }
     };
     ui.onpointerup = ui.onpointercancel = () => {
-      if (act === 'flap') { open = open > 0.45 ? 1 : 0; if (open) { mode = 'pull'; audio.clunk(); } }
+      if (act === 'flap') { open = broken && raw > 0.45 ? 1 : 0; raw = open; if (open) mode = 'pull'; }
       if (act === 'unfold') {
         const done = part > 0.35;
         st[mode === 'open2' ? 't2' : 't1'] = done ? 0 : 1;
@@ -530,6 +606,7 @@ export function cinema({ scene, camera, canvas, audio }) {
       root.attach(letter);
       gsap.timeline({ onComplete: () => { mode = 'open2'; ry = letter.rotation.y; rx = 0; touched = performance.now() / 1000; } })
         .to(env.position, { y: -3.6, duration: 0.9, ease: 'power2.in' }, 0)
+        .to(letter.scale, { x: 1.04, y: 1.04, duration: 0.5, yoyo: true, repeat: 1, ease: 'sine.inOut' }, 0.3)
         .to(letter.position, { x: 0, y: 0, z: 0.25, duration: 1.4, ease: 'sine.inOut' }, 0.6)
         .to(letter.rotation, { x: 0, y: Math.round(letter.rotation.y / (Math.PI * 2)) * Math.PI * 2, z: 0, duration: 1.4, ease: 'sine.inOut' }, 0.6);
     };
@@ -562,21 +639,28 @@ export function cinema({ scene, camera, canvas, audio }) {
         env.rotation.z += ((mode === 'pull' ? 0.12 : 0) - env.rotation.z) * 0.05;
         env.position.y += (Math.sin(t * 1.4) * 0.025 - pull * 0.35 - env.position.y) * 0.1;
         if (mode === 'find' && facingBack()) mode = 'flap';
-        o += (open + (mode === 'flap' && !act ? breathe * 0.05 : 0) - o) * 0.09; q += (pull - q) * 0.1;
+        o += (open + (mode === 'flap' && !act && broken ? breathe * 0.05 : 0) - o) * 0.09; q += (pull - q) * 0.1;
         bendFlap(o);
+        if (!broken) { sealB.position.copy(flap.position).add(seal.position); sealB.rotation.copy(seal.rotation); }
         flap.position.z = THREE.MathUtils.lerp(-0.018, 0.015, THREE.MathUtils.smoothstep(o, 0.75, 1));
         letter.position.y = sheet.position.y = q * 1.05 + (mode === 'pull' && !act ? breathe * 0.035 : 0);
-        sheet.rotation.z = (pull - q) * 0.2;
+        sheet.rotation.z = (pull - q) * 0.28 + (act === 'pull' ? Math.sin(t * 34) * 0.004 * Math.abs(pull - q) * 8 : 0); // giấy cọ vào bì
+        env.scale.x = 1 - Math.min(0.025, Math.abs(pull - q) * 0.12);
         if (mode === 'pull' && q > 0.93) slide();
       } else if (mode !== 'out') { letter.rotation.y += (ry - letter.rotation.y) * 0.08; letter.rotation.x += (rx - letter.rotation.x) * 0.08; }
       bend(t);
+      drop.material.opacity += ((mode === 'read' || mode === 'open1' || mode === 'open2' ? 0.55 : 0) - drop.material.opacity) * 0.05;
+      crumbs.forEach(({ m, v }) => { v.y -= 0.03; m.position.addScaledVector(v, 0.016); m.rotation.x += 0.2; m.visible = m.position.y > -2.5; });
       if (act) touched = t;
       const path = paths[mode], k = (t * 0.55) % 1, e = k * k * (3 - 2 * k);
       hint.visible = !!path && !act && t - touched > 0.9 && (mode !== 'read' || (pages.length > 1 && page === 0));
       if (hint.visible) {
-        hint.position.set(path[0] + (path[2] - path[0]) * e, path[1] + (path[3] - path[1]) * e, 0.5);
-        hint.scale.setScalar(mode === 'read' ? 0.7 + k * 0.7 : 1.15 - Math.sin(k * Math.PI) * 0.3);
-        hintMats.forEach((m) => (m.opacity = Math.sin(k * Math.PI) * 0.85));
+        dots.forEach((d, i) => {
+          const u = THREE.MathUtils.clamp(k * 1.25 - i * 0.028, 0, 1), v = u * u * (3 - 2 * u);
+          d.position.set(path[0] + (path[2] - path[0]) * v, path[1] + (path[3] - path[1]) * v, 0.5);
+          d.scale.setScalar(i ? 0.34 - i * 0.018 : mode === 'read' ? 0.8 + k * 0.6 : 1);
+          d.material.opacity = Math.sin(k * Math.PI) * (i ? 0.75 - i * 0.06 : 1) * (mode === 'read' && i ? 0 : 1);
+        });
       }
     } };
   }
@@ -591,35 +675,59 @@ export function cinema({ scene, camera, canvas, audio }) {
     const N = 130, T = 96, d = new THREE.Object3D(), col = new THREE.Color();
     const tapes = new THREE.InstancedMesh(new RoundedBoxGeometry(1.6, 1, 0.15, 3, 0.04), phys({ roughness: 0.35, metalness: 0.3, clearcoat: 0.6 }), N);
     const labels = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.42, 0.5), flat({ map: paper(568, 200, '#f3e6c8', (c) => { c.fillStyle = '#a8322b'; c.fillRect(0, 0, 568, 34); c.fillStyle = '#6b4a3a'; for (let y = 90; y < 180; y += 40) c.fillRect(40, y, 488, 3); }) }), N);
-    [tapes, labels].forEach((m) => { m.frustumCulled = false; g.add(m); });
+    const mid = new THREE.Group(); g.add(mid); // ngăn giữa: cả hộc và băng cùng trượt ra
+    [tapes, labels].forEach((m) => { m.frustumCulled = false; mid.add(m); });
     for (let i = 0; i < N; i++) tapes.setColorAt(i, col.setHSL(0.02 + Math.random() * 0.1, 0.45, 0.18 + Math.random() * 0.3));
-    const target = makeCassette(heroName).group; g.add(target);
-    [-1.02, 1.02].forEach((x) => bar(g, 0.14, 0.75, 7, walnut, x, -1.35, -2));
-    bar(g, 2.2, 0.12, 7, walnut, 0, -1.72, -2); bar(g, 2.3, 0.62, 0.16, walnut, 0, -1.48, 1.55); bar(g, 0.7, 0.09, 0.1, brass, 0, -1.45, 1.68);
-    for (let x = -5; x <= 5; x++) for (let y = -4; y <= 4; y++) { bar(g, 2.3, 1.05, 0.3, walnut, x * 2.4, y * 1.15, -9); bar(g, 0.55, 0.08, 0.1, brass, x * 2.4, y * 1.15 - 0.15, -8.8); }
+    const target = makeCassette(heroName).group; mid.add(target);
+    const dark = new THREE.MeshBasicMaterial({ color: 0x070302 });
+    const front = (d, w) => { bar(d, w, 0.98, 0.14, walnut, 0, 0, 0); bar(d, w - 0.3, 0.72, 0.03, walnut, 0, 0, 0.08); bar(d, 0.6, 0.08, 0.1, brass, 0, -0.18, 0.14); bar(d, 0.46, 0.18, 0.03, brass, 0, 0.14, 0.1); };
+    [-1.02, 1.02].forEach((x) => bar(mid, 0.08, 0.7, 6.8, walnut, x, -1.45, -2));
+    bar(mid, 2.1, 0.08, 6.8, walnut, 0, -1.76, -2); bar(mid, 2.2, 0.98, 0.14, walnut, 0, -1.48, 1.55); bar(mid, 0.7, 0.09, 0.1, brass, 0, -1.45, 1.68);
+    const Z = -3.6, CW = 2.4, CH = 1.15, Y = -1.48, moving = [];
+    const order = [[-2, 1], [-1, 2], [-1, 3], [0, 3], [1, 2], [2, 2], [2, 1], [1, 0]];
+    for (let c = -4; c <= 4; c++) for (let r = -1; r <= 4; r++) {
+      if (!c && !r) continue; // ô của ngăn giữa để trống
+      const d = new THREE.Group(); d.position.set(c * CW, Y + r * CH, Z); g.add(d); front(d, 2.22);
+      const n = order.findIndex(([x, y]) => x === c && y === r);
+      if (n < 0) continue;
+      moving[n] = d;
+      bar(d, 2, 0.06, 2.4, walnut, 0, -0.4, -1.25);
+      [-1, 1].forEach((x) => bar(d, 0.06, 0.6, 2.4, walnut, x, -0.12, -1.25));
+      for (let i = 0; i < 9; i++) add(d, new RoundedBoxGeometry(1.6, 0.66, 0.1, 2, 0.03), phys({ color: new THREE.Color().setHSL(Math.random() * 0.12, 0.5, 0.3), roughness: 0.3 }), 0, -0.04, -0.3 - i * 0.23).rotation.x = -0.14;
+    }
+    // vách ngăn thật: nhìn vào ô trống sẽ thấy lòng tủ tối
+    for (let c = -5; c <= 4; c++) bar(g, 0.14, 6 * CH, 2.7, walnut, c * CW + CW / 2, Y + 1.5 * CH, Z - 1.4);
+    for (let r = -2; r <= 4; r++) bar(g, 9 * CW, 0.12, 2.7, walnut, 0, Y + r * CH + CH / 2, Z - 1.4);
+    add(g, new THREE.PlaneGeometry(9 * CW, 6 * CH), dark, 0, Y + 1.5 * CH, Z - 2.75);
     const lamp = new THREE.PointLight(0xffd29a, 30, 14, 1.6); lamp.position.set(1, 2, 2.5); g.add(lamp);
-    const sides = [-2, -1, 1, 2].map((n) => {
-      const dr = new THREE.Group(); dr.position.set(n * 2.55, Math.abs(n) === 1 ? -0.5 : 0.7, -5); g.add(dr);
-      bar(dr, 2.1, 0.5, 0.14, walnut, 0, -0.25, 1.5); bar(dr, 0.6, 0.08, 0.1, brass, 0, -0.25, 1.62); bar(dr, 2, 0.1, 3, walnut, 0, -0.52, 0);
-      for (let i = 0; i < 11; i++) add(dr, new RoundedBoxGeometry(1.6, 0.8, 0.1, 2, 0.03), phys({ color: new THREE.Color().setHSL(Math.random() * 0.12, 0.5, 0.3), roughness: 0.3 }), 0, -0.1 + Math.random() * 0.08, 1.2 - i * 0.24).rotation.x = -0.12;
-      return dr;
-    });
     const shaft = add(g, new THREE.ConeGeometry(2.6, 8, 40, 1, true), flat({ color: 0xffc879, transparent: true, opacity: 0.05, depthWrite: false, blending: THREE.AdditiveBlending }), 0, 3, -0.5);
     const motes = Float32Array.from({ length: 900 }, (_, i) => (Math.random() - 0.5) * [9, 6, 9][i % 3]);
     const cloud = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(motes, 3)), new THREE.PointsMaterial({ size: 0.04, color: 0xffd9a0, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
     g.add(cloud);
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: 0xffc060, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
     halo.position.z = -0.4; halo.scale.setScalar(4.5); g.add(halo);
+    const WAIT = 3.6, ROOM_WAIT = 4; // thêm thời gian cho hai cú máy
+    film?.shiftChildren(WAIT, false, 0.2);
+    film?.shiftChildren(ROOM_WAIT, false, 10.25 + WAIT);
+    const stops = order.map(([c, r]) => [c * CW, Y + r * CH]);
+    const eye = path3([...stops.map(([x, y], i) => [x + (i % 2 ? 0.9 : -0.9), y + 0.75, 0.9 + (i % 3) * 0.25]), [1.6, 0.6, 5.5], [0, 0.2, 9]]);
+    const at = path3([...stops.map(([x, y]) => [x, y - 0.1, -2.2]), [0, -0.8, -1], [0, 0, 0]]);
+    const origin = new THREE.Vector3();
     let t = 0, seen = 0, tick = 0;
+    shots.push(() => {
+      if (!g.parent.visible) return;
+      const u = THREE.MathUtils.clamp(t / (WAIT + 0.6), 0, 1);
+      direct(eye, at, u * u * (3 - 2 * u) * 0.55 + u * 0.45, THREE.MathUtils.smoothstep(t, WAIT, WAIT + 1), origin);
+    });
     return (dt) => {
       if (!g.parent.visible) return;
       t += dt;
-      const sweep = 1 - THREE.MathUtils.smoothstep(t, 0, 5.6);
-      aim.x = -2.4 * sweep; aim.y = 1.6 * sweep;
-      sides.forEach((dr, i) => (dr.position.z = -8.6 + 3.8 * THREE.MathUtils.smoothstep(t, 0.3 + i * 0.45, 1.2 + i * 0.45) - 3 * THREE.MathUtils.smoothstep(t, 4.6, 5.6)));
-      cloud.rotation.y = t * 0.06; shaft.material.opacity = 0.03 + 0.07 * THREE.MathUtils.smoothstep(t, 4, 5.6);
-      halo.material.opacity = 0.75 * THREE.MathUtils.smoothstep(t, 5, 5.8) * (1 - THREE.MathUtils.smoothstep(t, 6.6, 8));
-      const k = THREE.MathUtils.clamp((t - 0.4) / 4.6, 0, 1), pos = T * (1 - (1 - k) ** 3), rise = THREE.MathUtils.smoothstep(t, 4.9, 5.75);
+      const ease = THREE.MathUtils.smoothstep, u = Math.max(0, t - WAIT);
+      mid.position.z = -4.9 * (1 - ease(u, 0.05, 1.1));
+      moving.forEach((d, i) => { const at = 0.05 + i * 0.4; d.position.z = Z + 2.1 * (ease(t, at, at + 0.5) - ease(t, at + 2.3, at + 3)); });
+      cloud.rotation.y = t * 0.06; shaft.material.opacity = 0.03 + 0.07 * ease(u, 4, 5.6);
+      halo.material.opacity = 0.75 * ease(u, 5, 5.8) * (1 - ease(u, 6.6, 8));
+      const k = THREE.MathUtils.clamp((u - 0.4) / 4.6, 0, 1), pos = T * (1 - (1 - k) ** 3), rise = ease(u, 4.9, 5.75);
       if (Math.floor(pos) !== seen && t - tick > 0.055) { seen = Math.floor(pos); tick = t; audio.key(); }
       const place = (i) => {
         const n = i - pos, flip = THREE.MathUtils.smoothstep(-n, 0, 1.4), up = Math.max(0, 1 - Math.abs(n));
@@ -632,7 +740,7 @@ export function cinema({ scene, camera, canvas, audio }) {
         d.updateMatrix(); tapes.setMatrixAt(i, d.matrix);
         d.translateY(0.2); d.translateZ(0.078); d.updateMatrix(); labels.setMatrixAt(i, d.matrix);
       }
-      place(T); target.position.copy(d.position); target.rotation.copy(d.rotation); target.visible = t < 5.8;
+      place(T); target.position.copy(d.position); target.rotation.copy(d.rotation); target.visible = u < 5.8;
       tapes.instanceMatrix.needsUpdate = labels.instanceMatrix.needsUpdate = true;
     };
   }
@@ -727,6 +835,7 @@ export function cinema({ scene, camera, canvas, audio }) {
     look,
     /** Không dừng phim nữa: hàm này chỉ cài chuyển cảnh điện ảnh vào timeline */
     gates(tl) {
+      film = tl;
       const burn = el('div', 'fx-burn'), iris = el('div', 'fx-iris'), title = el('div', 'fx-title');
       const fov = camera.fov;
       const zoom = (v, d, at, ease = 'power2.inOut') => tl.to(camera, { fov: v, duration: d, ease, onUpdate: () => camera.updateProjectionMatrix() }, at);

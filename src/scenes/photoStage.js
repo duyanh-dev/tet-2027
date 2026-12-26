@@ -12,8 +12,8 @@ const smooth = (a, b, x) => { const k = Math.min(Math.max((x - a) / (b - a), 0),
  */
 export const PHOTO_GLSL = `
   uniform sampler2D uAtlas;
-  uniform vec2 uGrid, uShift, uFocus;
-  uniform float uN, uAspect, uTime, uZoom, uBg, uDive;
+  uniform vec2 uGrid, uShift, uFocus, uPan;
+  uniform float uN, uAspect, uTime, uZoom, uBg, uDive, uKb;
   float ph_hash(float n){ return fract(sin(n * 127.1) * 43758.5453); }
   vec3 ph_grade(vec3 c){
     float l = dot(c, vec3(0.299, 0.587, 0.114));
@@ -23,19 +23,19 @@ export const PHOTO_GLSL = `
     c += (1.0 - l) * vec3(0.0, 0.03, 0.04);
     return clamp(c * 0.94 + 0.03, 0.0, 1.0);
   }
-  vec3 photo(vec2 s, float bias){
+  /* màu thô của ảnh (chưa chỉnh màu phim) để có thể lấy nhiều mẫu rồi chỉnh màu một lần; uKb, uPan do JS tính sẵn mỗi khung */
+  vec3 photoRaw(vec2 s, float lod){
     s += uShift;
     vec2 uv = 0.5 + (s - 0.5) / uZoom;
     uv = uFocus + (uv - uFocus) / uDive;
     float ca = 1.6;
     vec2 k = uAspect > ca ? vec2(1.0, ca / uAspect) : vec2(uAspect / ca, 1.0);
     vec2 l = 0.5 + (uv - 0.5) * k;
-    float kb = 1.1 + 0.05 * sin(uTime * 0.2);
-    vec2 pan = (vec2(ph_hash(1.0), ph_hash(2.0)) - 0.5) * 0.05 * sin(uTime * 0.13);
-    l = clamp(0.5 + (l - 0.5) / kb + pan, 0.03, 0.97);
+    l = clamp(0.5 + (l - 0.5) / uKb + uPan, 0.03, 0.97);
     vec2 a = vec2(l.x / uGrid.x, 1.0 - (1.0 - l.y) / uGrid.y);
-    return ph_grade(texture2D(uAtlas, a, bias).rgb);
-  }`;
+    return textureLod(uAtlas, a, max(lod, 0.0)).rgb;
+  }
+  vec3 photo(vec2 s, float bias){ return ph_grade(photoRaw(s, bias)); }`;
 
 /**
  * Tìm "lỗ" của một ký tự (vd. bụng chữ o) để lao vào: vẽ thử, tô loang từ ngoài vào, phần trống còn lại bên trong là lỗ.
@@ -84,7 +84,7 @@ function probeHole(ch) {
 export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
   if (!filmAtlas.texture) return null;
   const aspect = camera.aspect;
-  const long = 1024;
+  const long = matchMedia('(pointer: coarse)').matches ? 768 : 1024;   // thiết bị cảm ứng dùng mặt nạ nhỏ hơn cho nhẹ
   const W = aspect >= 1 ? long : Math.round(long * aspect);
   const H = aspect >= 1 ? Math.round(long / aspect) : long;
   const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H });
@@ -119,6 +119,7 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
   const introTotal = (chars.length - 1) * STEP + FALL + SETTLE + 0.2;
   const intro = { t: 0 };                            // gsap điều khiển: 0 → introTotal
   const landed = chars.map(() => false);
+  const beat = { k: 0 };                             // gsap điều khiển: 0 → 1 là nhịp co lại của cả dòng chữ ngay trước cú lao
   const drops = [];                                  // giọt nhỏ bắn tung ra mỗi khi một chữ chạm ảnh: { x, y, vx, vy, r, age, life } (toạ độ canvas)
 
   /* điểm lao vào: bụng chữ "o" đầu tiên */
@@ -130,11 +131,14 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
   const lzMax = Math.log(zEnd);
 
   /** vẽ lại mặt nạ chữ theo hệ số phóng sc và vị trí điểm lao vào trên màn hình (Sx, Sy); mỗi chữ có trạng thái rơi riêng */
-  const draw = (sc, Sx, Sy, bobK = 1, roll = 0) => {
+  const draw = (sc, Sx, Sy, bobK = 1, roll = 0, pre = 1) => {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     ctx.translate(C.x, C.y);                                           // camera nghiêng khi lao vào: xoay cả mặt nạ quanh tâm màn hình
     ctx.rotate(roll);
+    ctx.translate(-C.x, -C.y);
+    ctx.translate(C.x, C.y);                                           // nhịp co lại trước cú lao: thu nhỏ cả dòng chữ quanh tâm màn hình
+    ctx.scale(pre, pre);
     ctx.translate(-C.x, -C.y);
     ctx.transform(sc, 0, 0, sc, Sx - sc * F.x, Sy - sc * F.y);
     ctx.fillStyle = '#fff';
@@ -206,7 +210,15 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
     uRip2C: { value: new THREE.Vector2(0.5, 0.5) }, // gợn sóng thứ hai (theo con trỏ)
     uRip2R: { value: 0 },
     uRip2A: { value: 0 },
+    uTint: { value: 0.6 },                          // phủ màu phim cũ lên thế giới nhìn qua chữ (0 = màu đầy đủ)
+    uHot: { value: 0 },                             // độ sáng lên của chữ "o" ngay trước cú lao
+    uHotC: { value: new THREE.Vector2(F.x / W, 1 - F.y / H) },   // tâm chữ "o" trên màn hình
+    uHotR: { value: (0.34 * fs) / H },              // bán kính vùng sáng quanh chữ "o"
     uRoll: { value: 0 },                            // góc nghiêng của ảnh nền khi lao vào (rad)
+    uKb: { value: 1.1 },                            // hệ số Ken Burns của ảnh, JS tính sẵn mỗi khung
+    uPan: { value: new THREE.Vector2() },           // độ trôi nhẹ của ảnh, JS tính sẵn mỗi khung
+    uQ: { value: 1 },                               // chất lượng: 1 = đầy đủ, 0 = giảm (tắt tách sắc, bớt mẫu mờ xuyên tâm)
+    uRipCnt: { value: 0 },                          // số gợn sóng đang lan trong uRipN
     uRipN: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },   // gợn sóng mỗi lần một chữ chạm ảnh: (x, y, bán kính 0..1, độ mạnh)
   };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
@@ -218,9 +230,9 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
     fragmentShader: `
       ${PHOTO_GLSL}
       uniform sampler2D uMask;
-      uniform vec2 uTexel, uRipC, uRip2C;
+      uniform vec2 uTexel, uRipC, uRip2C, uHotC;
       uniform vec4 uRipN[8];
-      uniform float uRoll, uDim, uDiveP, uReveal, uBlur, uWarp, uSweep, uRipR, uRipA, uRip2R, uRip2A;
+      uniform float uRoll, uTint, uHot, uHotR, uDim, uDiveP, uReveal, uBlur, uWarp, uSweep, uRipR, uRipA, uRip2R, uRip2A, uQ, uRipCnt;
       varying vec2 vUv;
       float st_hash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       void main(){
@@ -233,56 +245,72 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
         float rev = 1.0 - smoothstep(hw - 0.08, hw, abs(vUv.x - 0.5) + wob);
         float lvl = mix(0.0, 4.5, uBlur);
         float th = mix(0.5, 0.22, uBlur);
-        float aS = texture2D(uMask, wuv, lvl).a * rev;
-        float m = smoothstep(th - 0.06, th + 0.06, aS);                 // 1 = bên trong chữ (ô cửa nhìn vào thế giới)
-
-        /* kính lỏng: độ dốc của chữ đã làm mờ cho viền sáng và thấu kính */
         float bM = max(3.0, lvl), bW = max(5.5, lvl + 1.0);
-        float aM = texture2D(uMask, wuv, bM).a * rev;
-        float aW = texture2D(uMask, wuv, bW).a * rev;
-        vec2 e = uTexel * 5.0;
-        vec2 g = vec2(
-          texture2D(uMask, wuv + vec2(e.x, 0.0), bM).a - texture2D(uMask, wuv - vec2(e.x, 0.0), bM).a,
-          texture2D(uMask, wuv + vec2(0.0, e.y), bM).a - texture2D(uMask, wuv - vec2(0.0, e.y), bM).a) * rev;
+        float aW = textureLod(uMask, wuv, bW).a * rev;
+        float aS = 0.0, aM = 0.0;
+        vec2 g = vec2(0.0);
+        if (aW > 0.002) {                                               // chỉ những điểm ở gần chữ mới cần các lần lấy mẫu còn lại (phần lớn màn hình bỏ qua)
+          vec2 e = uTexel * 5.0;
+          aS = textureLod(uMask, wuv, lvl).a * rev;
+          aM = textureLod(uMask, wuv, bM).a * rev;
+          g = vec2(
+            textureLod(uMask, wuv + vec2(e.x, 0.0), bM).a - textureLod(uMask, wuv - vec2(e.x, 0.0), bM).a,
+            textureLod(uMask, wuv + vec2(0.0, e.y), bM).a - textureLod(uMask, wuv - vec2(0.0, e.y), bM).a) * rev;
+        }
+        float m = smoothstep(th - 0.06, th + 0.06, aS);                 // 1 = bên trong chữ (ô cửa nhìn vào thế giới)
         float edge = pow(clamp(1.0 - abs(aM - 0.5) * 2.0, 0.0, 1.0), 2.0);
         vec2 gd = g / (length(g) + 1e-4);
         float lit = 0.5 + 0.5 * dot(gd, vec2(0.6, -0.8));
 
         /* ảnh nền: gợn sóng nước (theo kịch bản, theo con trỏ và mỗi lần một chữ chạm ảnh), phồng lên quanh chữ như thấu kính,
            tách sắc nhẹ theo mép kính, mờ xuyên tâm khi lao vào, tối mép như đèn máy chiếu, hạt phim */
-        vec2 rd = vUv - uRipC;
-        float band = length(rd * vec2(uAspect, 1.0)) - uRipR * 1.4;
-        float wave = sin(band * 48.0) * exp(-band * band * 70.0) * uRipA;
-        vec2 rd2 = vUv - uRip2C;
-        float band2 = length(rd2 * vec2(uAspect, 1.0)) - uRip2R * 0.7;
-        float wave2 = sin(band2 * 60.0) * exp(-band2 * band2 * 120.0) * uRip2A;
-        vec2 dispN = vec2(0.0);
-        float hlN = 0.0;
-        for (int i = 0; i < 8; i++) {
-          vec4 r = uRipN[i];
-          if (r.w > 0.001) {
-            vec2 rn = vUv - r.xy;
-            float bn = length(rn * vec2(uAspect, 1.0)) - r.z * 0.85;
-            float wn = sin(bn * 55.0) * exp(-bn * bn * 80.0) * r.w;
-            dispN += rn / (length(rn) + 1e-4) * wn * 0.016;
-            hlN += wn;
-          }
+        vec2 disp = vec2(0.0);
+        float hl = 0.0;
+        if (uRipA > 0.001) {
+          vec2 rd = vUv - uRipC;
+          float band = length(rd * vec2(uAspect, 1.0)) - uRipR * 1.4;
+          float wave = sin(band * 48.0) * exp(-band * band * 70.0) * uRipA;
+          disp += rd / (length(rd) + 1e-4) * wave * 0.02;
+          hl += wave;
         }
-        vec2 ps = vUv + rd / (length(rd) + 1e-4) * wave * 0.02 + rd2 / (length(rd2) + 1e-4) * wave2 * 0.015 + dispN + g * (0.05 * smoothstep(0.0, 0.5, aW));
+        if (uRip2A > 0.001) {
+          vec2 rd2 = vUv - uRip2C;
+          float band2 = length(rd2 * vec2(uAspect, 1.0)) - uRip2R * 0.7;
+          float wave2 = sin(band2 * 60.0) * exp(-band2 * band2 * 120.0) * uRip2A;
+          disp += rd2 / (length(rd2) + 1e-4) * wave2 * 0.015;
+          hl += wave2;
+        }
+        for (int i = 0; i < 8; i++) {                                   // chỉ duyệt các gợn đang lan
+          if (float(i) >= uRipCnt) break;
+          vec4 r = uRipN[i];
+          vec2 rn = vUv - r.xy;
+          float bn = length(rn * vec2(uAspect, 1.0)) - r.z * 0.85;
+          float wn = sin(bn * 55.0) * exp(-bn * bn * 80.0) * r.w;
+          disp += rn / (length(rn) + 1e-4) * wn * 0.016;
+          hl += wn;
+        }
+        vec2 ps = vUv + disp + g * (0.05 * smoothstep(0.0, 0.5, aW));
         vec2 pc = (ps - 0.5) * vec2(uAspect, 1.0);                      // xoay ảnh nền theo camera nghiêng
         float cr = cos(uRoll), sr = sin(uRoll);
         ps = vec2(cr * pc.x - sr * pc.y, sr * pc.x + cr * pc.y) / vec2(uAspect, 1.0) + 0.5;
         float bias = uBg + uDiveP * uDiveP * 2.0;
-        vec3 c;
-        if (uDiveP > 0.01) {                                           // lao vào: mờ xuyên tâm như đang bay với tốc độ cao
+        vec3 raw;
+        if (uDiveP > 0.01) {                                           // lao vào: mờ xuyên tâm như đang bay với tốc độ cao (máy yếu thì ít mẫu hơn)
+          int taps = uQ > 0.5 ? 7 : 4;
           vec3 acc = vec3(0.0);
-          for (int k = 0; k < 7; k++) acc += photo(ps + (ps - uFocus) * (float(k) / 6.0) * 0.07 * uDiveP, bias);
-          c = acc / 7.0;
-        } else {
+          for (int k = 0; k < 7; k++) {
+            if (k >= taps) break;
+            acc += photoRaw(ps + (ps - uFocus) * (float(k) / float(taps - 1)) * 0.07 * uDiveP, bias);
+          }
+          raw = acc / float(taps);
+        } else if (uQ > 0.5 && aW > 0.02) {                            // gần chữ: tách sắc nhẹ theo mép kính
           vec2 ca = g * 0.004;
-          c = vec3(photo(ps + ca, bias).r, photo(ps, bias).g, photo(ps - ca, bias).b);
+          raw = vec3(photoRaw(ps + ca, bias).r, photoRaw(ps, bias).g, photoRaw(ps - ca, bias).b);
+        } else {
+          raw = photoRaw(ps, bias);
         }
-        c *= 1.0 + (wave + wave2 + hlN) * 0.4;
+        vec3 c = ph_grade(raw);
+        c *= 1.0 + hl * 0.4;
         float vg = 1.0 - smoothstep(0.15, 1.2, length((vUv - 0.5) * vec2(uAspect, 1.0) * vec2(1.0, 1.1)));
         c *= mix(0.3, 1.15, vg);
         c *= uDim * (0.95 + 0.1 * ph_hash(fr * 1.7));
@@ -291,16 +319,21 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
         /* viền sáng ấm của kính và vệt sáng quét qua chữ */
         vec3 warm = vec3(1.0, 0.88, 0.65);
         float sw = 1.0 - smoothstep(0.0, 0.07, abs(vUv.x * 0.8 + vUv.y * 0.55 - uSweep));
-        vec3 outCol = c + warm * (edge * lit * 1.1 + edge * 0.18) * (1.0 - m) + warm * sw * 0.35 * smoothstep(0.2, 0.8, aM);
+        float hot = uHot * (1.0 - smoothstep(0.0, uHotR, length((vUv - uHotC) * vec2(uAspect, 1.0))));   // chữ "o" sáng lên ngay trước cú lao
+        vec3 outCol = c + warm * (edge * (1.0 + hot * 2.5) * lit * 1.1 + edge * 0.18) * (1.0 - m) + warm * sw * 0.35 * smoothstep(0.2, 0.8, aM);
 
-        /* bên trong chữ: trong suốt để thấy thế giới phía sau, chỉ giữ lại một viền kính sáng ôm theo nét chữ */
-        float rimA = clamp(edge * (0.5 + lit) * 1.1, 0.0, 1.0);
-        float alpha = 1.0 - m * (1.0 - rimA);
+        /* bên trong chữ: gần như trong suốt để thấy thế giới phía sau; giữ một viền kính sáng ôm nét chữ, một vệt phản chiếu mờ lướt qua,
+           và một lớp màu phim cũ (uTint) phủ lên thế giới, bung ra đủ màu khi lao vào; chữ "o" lên màu trước */
+        float rimA = clamp(edge * (1.0 + hot * 1.5) * (0.5 + lit) * 1.1, 0.0, 1.0);
         float bp = fract(vUv.x * 0.6 + vUv.y * 0.45 - uTime * 0.05);
         float refl = (1.0 - smoothstep(0.0, 0.07, abs(bp - 0.5))) * 0.16 * uReveal;   // phản chiếu mờ lướt chậm qua mặt kính của chữ
-        alpha = max(alpha, m * refl);
+        float glassA = max(rimA, refl);
+        float aIn = max(glassA, uTint * (1.0 - hot));
+        float alpha = 1.0 - m * (1.0 - aIn);
         vec3 inCol = vec3(1.0, 0.92, 0.75) * (0.55 + 0.45 * lit);
-        gl_FragColor = vec4(mix(outCol, inCol, m), alpha);
+        vec3 tintCol = vec3(0.42, 0.33, 0.24);
+        vec3 cIn = mix(tintCol, inCol, clamp(glassA / max(aIn, 1e-3), 0.0, 1.0));
+        gl_FragColor = vec4(mix(outCol, cIn, m), alpha);
       }`,
   }));
   mesh.frustumCulled = false;
@@ -308,6 +341,8 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
   const dive = { lz: 0 };                            // gsap điều khiển: 0 → lzMax là cú lao vào lỗ chữ
   const ripN = [];                                   // gợn sóng của các lần chạm: { x, y, age, dur, amp }
   let lastNow = performance.now();
+  let lastDraw = 0;                                  // lần cuối vẽ lại mặt nạ chữ
+  const hf = (n) => { const v = Math.sin(n * 127.1) * 43758.5453; return v - Math.floor(v); };   // giống ph_hash bên shader
   const api = {
     mesh,
     uniforms,
@@ -315,7 +350,11 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
     intro,
     introTotal,
     onLand: null,                                    // gọi mỗi khi một chữ chạm ảnh: onLand(i)
+    beat,                                            // beat.k: 0 → 1 là nhịp co lại của cả dòng chữ trước cú lao
+    holeUV: [F.x / W, 1 - F.y / H],                  // tâm bụng chữ "o" trên màn hình (0..1), để thả gợn sóng
     roll: 0,                                         // góc nghiêng camera hiện tại (rad), để liquid.js xoay camera cùng chiều
+    /** 1 = đầy đủ, 0 = giảm chất lượng cho máy yếu: tắt tách sắc, bớt mẫu mờ xuyên tâm, vẽ mặt nạ thưa hơn */
+    setQuality(q) { uniforms.uQ.value = q; },
     lzMax,
     /** mỗi khung: gợn sóng lan dần, các chữ rơi/nảy và toả gợn khi chạm ảnh; khi lao vào thì phóng to chữ và dịch điểm lao vào về giữa màn hình */
     update() {
@@ -323,6 +362,10 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
       const dt = Math.min((now - lastNow) / 1000, 0.1);
       lastNow = now;
       uniforms.uAspect.value = camera.aspect;
+      const t = uniforms.uTime.value;                  // các hằng số chỉ phụ thuộc thời gian: tính một lần mỗi khung thay vì mỗi điểm ảnh
+      uniforms.uKb.value = 1.1 + 0.05 * Math.sin(t * 0.2);
+      const pk = 0.05 * Math.sin(t * 0.13);
+      uniforms.uPan.value.set((hf(1) - 0.5) * pk, (hf(2) - 0.5) * pk);
       for (let i = ripN.length - 1; i >= 0; i--) { ripN[i].age += dt; if (ripN[i].age >= ripN[i].dur) ripN.splice(i, 1); }
       for (let i = 0; i < 8; i++) {                  // gợn mới nhất xếp trước
         const r = ripN[ripN.length - 1 - i];
@@ -330,6 +373,7 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
         const k = r.age / r.dur;
         uniforms.uRipN.value[i].set(r.x, r.y, 1 - (1 - k) * (1 - k), r.amp * (1 - k) * (1 - k));
       }
+      uniforms.uRipCnt.value = ripN.length;
       if (intro.t <= 0 && dive.lz <= 0) return;
       for (let k = drops.length - 1; k >= 0; k--) {   // giọt bắn bay theo quỹ đạo, chịu trọng lực
         const d = drops[k];
@@ -349,6 +393,7 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
         }
       });
       let sc = 1, Sx = F.x, Sy = F.y, bobK = 1, roll = 0;
+      const pre = 1 - 0.04 * beat.k;                 // nhịp co lại của cả dòng chữ trước cú lao
       if (dive.lz > 0) {
         const pr = dive.lz / lzMax;
         sc = Math.exp(dive.lz);
@@ -356,7 +401,7 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
         Sx = C.x + q * (F.x - C.x); Sy = C.y + q * (F.y - C.y);
         bobK = 1 - smooth(0, 0.3, pr);               // bớt nhấp nhô khi lao vào để lỗ chữ "o" vào đúng tâm
         roll = 0.16 * Math.sin(Math.PI * pr);        // nghiêng tối đa khoảng 9 độ giữa cú lao vào, về 0 khi lỗ phủ kín màn hình
-        const dx = Sx - C.x, dy = Sy - C.y;          // điểm lao vào sau khi xoay quanh tâm màn hình
+        const dx = (Sx - C.x) * pre, dy = (Sy - C.y) * pre;          // điểm lao vào sau khi xoay quanh tâm màn hình
         const Rx = C.x + dx * Math.cos(roll) - dy * Math.sin(roll), Ry = C.y + dx * Math.sin(roll) + dy * Math.cos(roll);
         uniforms.uFocus.value.set(Rx / W, 1 - Ry / H);
         uniforms.uDive.value = Math.pow(sc, 0.3);    // ảnh nền zoom chậm hơn chữ: có chiều sâu
@@ -364,7 +409,9 @@ export function createPhotoStage(camera, text = 'Hello, Spring', caption = '') {
       }
       uniforms.uRoll.value = roll;
       api.roll = roll;
-      draw(sc, Sx, Sy, bobK, roll);
+      const lowQ = uniforms.uQ.value < 0.5;
+      const busy = dive.lz > 0 || drops.length > 0 || intro.t < introTotal;   // đang rơi, bắn hoặc lao vào: vẽ mượt; chỉ nhấp nhô thì vẽ thưa hơn
+      if (now - lastDraw >= (busy ? (lowQ ? 33 : 0) : (lowQ ? 66 : 50))) { draw(sc, Sx, Sy, bobK, roll, pre); lastDraw = now; }
     },
     /** gợn sóng nhỏ mỗi lần một chữ chạm ảnh (khe riêng, tối đa 8 cái cùng lúc, không đè lên ripple/ripple2) */
     splash(at, amp = 0.9, dur = 1.8) {

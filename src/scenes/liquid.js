@@ -6,7 +6,7 @@ import { createPhotoStage } from './photoStage.js';
 
 const FLASH = '#fff6e8';   // màu chớp sáng phẳng, như đèn máy ảnh ở preloader
 const INK = 0x0b0907;      // nền đen ấm phẳng, chỉ dùng khi preloader không có ảnh
-const CAPTION = '';// dòng phụ dưới tiêu đề; để '' nếu không muốn
+const CAPTION = 'TẾT 2027';// dòng phụ dưới tiêu đề; để '' nếu không muốn
 
 /** Khối nước kính: 9 giọt tự hoà vào nhau (metaball). Giọt trong suốt, không màu */
 export function createLiquid(resolution) {
@@ -79,22 +79,37 @@ function place(liquid, camera) {
  * 2) Camera lao vào bụng chữ "o" (như lao vào số 6 ở preloader): chữ phóng to, ảnh nền lùi lại chậm hơn,
  *    đến khi lỗ chữ phủ kín màn hình và chỉ còn thế giới Tết. Giọt kính phồng lên rồi vỡ ra, máy tính phóng to vào chỗ.
  */
-export function playOpening({ scene, camera, computer, world, liquid }) {
+export function playOpening({ scene, camera, computer, world, liquid, renderer }) {
   const stage = createPhotoStage(camera, 'Hello, Spring', CAPTION);
   if (!stage) return fallbackOpening({ camera, computer, world, liquid });   // preloader không có ảnh: mở màn đơn giản
   scene.add(stage.mesh);
   const u = stage.uniforms;
 
   const base = camera.position.clone();
-  const cam = { ox: 0, oy: 0, oz: 0 };               // camera trôi nhẹ để thế giới trong chữ lệch theo
+  const target = new THREE.Vector3(0, 2.3, 0);       // tâm cảnh mà camera luôn nhìn vào khi lượn
+  const orbitR = base.distanceTo(target), up = new THREE.Vector3(0, 1, 0), rel = new THREE.Vector3();
+  const cam = { ox: 0, oy: 0, oz: 0, az: 0 };          // az: góc lượn quanh tâm cảnh (rad)               // camera trôi nhẹ để thế giới trong chữ lệch theo
   const shake = { gain: 1 };                          // độ rung tay máy (về 0 khi lao vào)
   const baseQ = camera.quaternion.clone();           // hướng nhìn gốc; khi lao vào camera nghiêng nhẹ quanh trục nhìn rồi trả về
   let kick = 0, lastTick = performance.now();        // rung nhẹ mỗi lần một chữ chạm ảnh, tắt dần
   stage.onLand = () => { kick = Math.min(kick + 0.8, 1.2); };
+  /* tự giảm chất lượng khi máy yếu: bậc 1 tắt tách sắc và bớt mẫu mờ xuyên tâm, bậc 2-3 hạ độ phân giải render (cần truyền renderer vào playOpening) */
+  const basePR = renderer ? renderer.getPixelRatio() : 1;
+  const perf = { ema: 16, last: performance.now(), start: performance.now(), level: 0, lastStep: 0 };
+  const degrade = () => {
+    perf.level++;
+    if (perf.level === 1) stage.setQuality(0);
+    else if (renderer) renderer.setPixelRatio(Math.max(1, Math.min(basePR, perf.level === 2 ? 1.25 : 1)));
+  };
   const tick = () => {
     const t = performance.now() / 1000;
     u.uTime.value = t;
     stage.update();
+    const nf = performance.now();                     // đo thời gian mỗi khung (trung bình trượt) để biết máy có đang giật không
+    const ft = nf - perf.last;
+    perf.last = nf;
+    if (ft < 250) perf.ema += (ft - perf.ema) * 0.06;
+    if (nf - perf.start > 1200 && nf - perf.lastStep > 1200 && perf.ema > 24 && perf.level < 3) { perf.lastStep = nf; degrade(); }
     const hx = Math.sin(t * 1.7) * 0.012 + Math.sin(t * 3.1 + 1) * 0.006;   // rung tay máy rất nhẹ
     const hy = Math.sin(t * 1.3 + 2) * 0.01 + Math.sin(t * 2.9) * 0.005;
     const nowMs = performance.now();
@@ -103,10 +118,11 @@ export function playOpening({ scene, camera, computer, world, liquid }) {
     const kx = Math.sin(t * 61) * 0.03 * kick, ky = Math.sin(t * 47 + 1) * 0.05 * kick;
     const ox = cam.ox + hx * shake.gain + kx;
     const oy = cam.oy + hy * shake.gain + ky;
-    camera.position.set(base.x + ox, base.y + oy, base.z + cam.oz);
-    camera.quaternion.copy(baseQ);
+    rel.copy(base).sub(target).applyAxisAngle(up, cam.az);                    // camera lượn vòng quanh tâm cảnh, vẫn nhìn vào tâm
+    camera.position.set(target.x + rel.x + ox, target.y + rel.y + oy, target.z + rel.z + cam.oz);
+    camera.lookAt(target);
     camera.rotateZ(stage.roll);                          // nghiêng nhẹ khi lao vào, cùng chiều với chữ và ảnh nền
-    u.uShift.value.set(ox * 0.015, oy * 0.015);        // ảnh nền ở xa nên lệch ít hơn thế giới trong chữ
+    u.uShift.value.set((ox + cam.az * orbitR) * 0.008, oy * 0.015);   // ảnh nền ở xa nên lệch ít hơn thế giới trong chữ
   };
   gsap.ticker.add(tick);
 
@@ -126,20 +142,21 @@ export function playOpening({ scene, camera, computer, world, liquid }) {
       stage.dispose();
       camera.position.copy(base);
       camera.quaternion.copy(baseQ);
+      renderer?.setPixelRatio(basePR);                // trả độ phân giải về như cũ
       computer.group.scale.setScalar(1);
       bars.remove();
-      gsap.killTweensOf([shake, stage.intro]);
+      gsap.killTweensOf([shake, stage.intro, stage.beat]);
       stage.onLand = null;
       liquid.mesh.visible = false;
       skip.hidden = true;
       resolve();
     };
-    const DIVE = 4.4;       // lúc bắt đầu lao vào bụng chữ "o"
+    const DIVE = 4.7;       // lúc bắt đầu lao vào bụng chữ "o"
     const DIVE_D = 3.4;     // thời gian lao vào
     const tl = gsap.timeline({ onComplete: done, delay: 0.5 })   // chờ lớp ảnh của preloader tan bớt
       // — camera trôi ngang suốt đoạn chữ, rồi trả về chỗ cũ êm ái trong lúc lao vào —
-      .fromTo(cam, { ox: -0.6, oy: 0.1, oz: 0 }, { ox: 0.6, oy: -0.1, oz: -0.6, duration: DIVE, ease: 'sine.inOut' }, 0)
-      .to(cam, { ox: 0, oy: 0, oz: 0, duration: DIVE_D, ease: 'power2.inOut' }, DIVE)
+      .fromTo(cam, { ox: -0.15, oy: 0.1, oz: 0, az: -0.125 }, { ox: 0.15, oy: -0.1, oz: -0.9, az: 0.125, duration: DIVE, ease: 'sine.inOut' }, 0)   // lượn quanh khoảng 14 độ kèm một cú dolly tiến
+      .to(cam, { ox: 0, oy: 0, oz: 0, az: 0, duration: DIVE_D, ease: 'power2.inOut' }, DIVE)
       // — 1) các chữ lần lượt rơi xuống bức ảnh như giọt nước, mỗi chữ chạm là một gợn sóng —
       .fromTo(u.uReveal, { value: 0 }, { value: 1, duration: 0.8, ease: 'power2.out' }, 0.1)   // mặt nạ chảy từ giữa nay chỉ mở nhanh; từng chữ tự rơi theo nhịp riêng
       .to(stage.intro, { t: stage.introTotal, duration: stage.introTotal, ease: 'none' }, 0.3)
@@ -152,6 +169,14 @@ export function playOpening({ scene, camera, computer, world, liquid }) {
       // — 2) lao vào bụng chữ "o": letterbox mở ra, chữ phóng to, ảnh nền lùi lại chậm hơn —
       .call(() => bars.close(), null, DIVE - 0.1)
       .to(shake, { gain: 0, duration: DIVE_D, ease: 'power2.inOut' }, DIVE)   // rung tay máy lắng dần khi lao vào
+      // — nhịp chờ trước cú lao: bụng chữ "o" sáng lên và gợn một vòng sóng, cả dòng chữ co lại một nhịp rồi bật ra —
+      .call(() => stage.ripple(stage.holeUV, 1.3, 1.8), null, DIVE - 0.7)
+      .to(u.uHot, { value: 1, duration: 0.5, ease: 'power2.out' }, DIVE - 0.7)
+      .to(stage.beat, { k: 1, duration: 0.5, ease: 'power2.out' }, DIVE - 0.7)
+      .to(stage.beat, { k: 0, duration: 0.55, ease: 'power3.out' }, DIVE)
+      .to(u.uHot, { value: 0, duration: 0.6, ease: 'power2.in' }, DIVE + 0.1)
+      // — thế giới "được rửa màu": đang phủ màu phim cũ, bung ra đủ màu trong lúc lao vào —
+      .to(u.uTint, { value: 0, duration: DIVE_D * 0.85, ease: 'power2.inOut' }, DIVE)
       .to(stage.dive, { lz: stage.lzMax, duration: DIVE_D, ease: 'power3.in' }, DIVE)
       .fromTo(computer.group.scale, { x: 0.82, y: 0.82, z: 0.82 }, { x: 1, y: 1, z: 1, duration: 3, ease: 'expo.out' }, DIVE + 1)
       // giọt kính phồng lên khi lỗ chữ sắp phủ kín màn hình
