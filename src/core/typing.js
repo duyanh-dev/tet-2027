@@ -10,10 +10,11 @@ export function setupTyping({ canvas, camera, computer, zoomer }) {
   let resolve = null;
   let start = null;
   let previous = '';
+    let hint = '';
   let handled = false;
 
   /** Cập nhật màn hình theo ô nhập */
-  const sync = () => { previous = input.value; computer.setText(input.value); };
+  const sync = () => { previous = input.value; computer.setText(input.value); zoomer.loupeText(input.value, hint); };
 
   /** Gửi câu trả lời */
     const submit = () => {
@@ -134,6 +135,8 @@ export function setupTyping({ canvas, camera, computer, zoomer }) {
     input.value = previous = '';
     computer.setQuestion(question, placeholder);
         zoomer.zoomOut(); // cần bàn phím: thu camera ra rồi bật kính lúp
+            hint = placeholder;
+    zoomer.loupeText('', hint);
     zoomer.loupe(true);
     input.focus();
     return new Promise((done) => (resolve = { done, optional }));

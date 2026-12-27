@@ -34,6 +34,7 @@ scene.background = world.background;
 let locked = false; // true khi đang chạy chuyển cảnh
 let finale = null;
 let computer = null;
+let loupePlace = null; // đặt vị trí bong bóng chữ; gán trong start()
 const view = { zoom: 0 }; // 0 = toàn cảnh, 1 = zoom vào màn hình
 const T20 = Math.tan(THREE.MathUtils.degToRad(20));
 
@@ -104,6 +105,7 @@ async function start() {
       computer.update(t);
       liquid.update(t);
       stepCamera(dt);
+      loupePlace?.();
     } catch (e) {
       if (!loopFailed) { loopFailed = true; console.error('Vòng lặp lỗi (cảnh vẫn được vẽ):', e); }
     }
@@ -121,8 +123,24 @@ async function start() {
 
   // Nút "Thu ra" và kính lúp (DOM)
   const back = Object.assign(document.createElement('button'), { id: 'zoom-back', textContent: '⤺ Thu ra', hidden: true });
-  const loupeEl = Object.assign(document.createElement('div'), { id: 'loupe', hidden: true, innerHTML: '<canvas></canvas><span class="tag">🔍 phóng to</span>' });
-  document.body.append(back, loupeEl);
+  const loupeEl = Object.assign(document.createElement('div'), { id: 'loupe', hidden: true, innerHTML: '<div class="bub"><span class="txt"></span></div><i class="tail"></i>' });
+  const loupeTxt = loupeEl.querySelector('.txt');
+  let loupeShown = false;
+  const anchor = new THREE.Vector3();
+  /** Chiếu ô nhập trên màn hình 3D ra toạ độ trang rồi đặt bong bóng ngay phía trên, đầu nhọn chỉ vào ô */
+  loupePlace = () => {
+    if (!loupeShown) return;
+    computer.fieldAnchor(anchor).project(camera);
+    const vv = window.visualViewport;
+    const vw = vv?.width ?? innerWidth, vh = vv?.height ?? innerHeight;
+    const px = (anchor.x * 0.5 + 0.5) * vw, py = (-anchor.y * 0.5 + 0.5) * vh;
+    const w = loupeEl.offsetWidth;
+    const cx = THREE.MathUtils.clamp(px, 10 + w / 2, vw - 10 - w / 2);
+    loupeEl.style.left = `${cx + (vv?.offsetLeft ?? 0)}px`;
+    loupeEl.style.top = `${py + (vv?.offsetTop ?? 0) - 12}px`;
+    loupeEl.style.setProperty('--tail', `${w / 2 + (px - cx)}px`); // đầu nhọn vẫn trúng ô dù bong bóng bị kẹp lề
+  };
+    document.body.append(back, loupeEl);
   const zoomer = {
     enabled: isNarrow, // chỉ zoom trên màn dọc (điện thoại)
     isZoomed: () => view.zoom > 0.5,
@@ -138,15 +156,21 @@ async function start() {
       gsap.to(view, { zoom: 0, duration: 0.9, ease: 'power3.inOut', onUpdate: applyCamera });
     },
     /** Kính lúp phóng to ô nhập, chỉ hiện trên điện thoại lúc đang gõ */
+        /** Bong bóng chữ kính lỏng, chỉ hiện trên điện thoại lúc đang gõ */
     loupe(on) {
       gsap.killTweensOf(loupeEl);
       if (on && zoomer.enabled()) {
         loupeEl.hidden = false;
-        computer.setLoupe(loupeEl.querySelector('canvas'));
-        gsap.fromTo(loupeEl, { opacity: 0, y: -12, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.5, delay: 0.35, ease: 'power3.out' });
-      } else {
-        gsap.to(loupeEl, { opacity: 0, y: -8, duration: 0.25, onComplete: () => { loupeEl.hidden = true; computer.setLoupe(null); } });
+        loupeShown = true;
+        loupePlace();
+        gsap.fromTo(loupeEl, { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.45, delay: 0.3, ease: 'back.out(1.8)' });
+      } else if (loupeShown) {
+        gsap.to(loupeEl, { opacity: 0, scale: 0.92, duration: 0.2, onComplete: () => { loupeEl.hidden = true; loupeShown = false; } });
       }
+    },
+    loupeText(value, hint) {
+      loupeTxt.classList.toggle('ph', !value);
+      loupeTxt.textContent = (value || hint).slice(-24);
     },
     reset() { gsap.killTweensOf(view); view.zoom = 0; back.hidden = true; zoomer.loupe(false); applyCamera(); },
   };

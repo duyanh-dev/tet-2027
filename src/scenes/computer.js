@@ -247,6 +247,14 @@ export function createComputer() {
     if (el) { const r = desktop.fieldRect(); el.width = 720; el.height = Math.round((720 * r.h) / r.w); }
   }
 
+    /** Điểm sát mép trên giữa ô nhập, tính theo toạ độ thế giới (để bong bóng chữ chỉ đúng vào đó) */
+  function fieldAnchor(out) {
+    const r = desktop.fieldRect();
+    const u = (r.x + r.w / 2) / W, v = (r.y + 8) / H;
+    screen.updateWorldMatrix(true, false);
+    return screen.localToWorld(out.set((u - 0.5) * SW, (0.5 - v) * SH, 0));
+  }
+
   let lastDraw = -1, lit = 0;
   /** Gọi mỗi khung hình */
   function update(t) {
@@ -268,8 +276,8 @@ export function createComputer() {
   texture.needsUpdate = true;
   return {
     group, screen, hooks, mascot, metrics, audio: desktop.audio,
-    setText, setQuestion, choose, press, update, layout, setLoupe,
-    boot: () => desktop.boot(),
+    setText, setQuestion, choose, press, update, layout, setLoupe, fieldAnchor,
+        boot: () => desktop.boot(),
     // Thao tác trên màn hình: u, v chuẩn hoá 0..1 (v tính từ trên xuống)
     screenDown: (u, v) => desktop.down(u * W, v * H),
     screenMove: (u, v) => desktop.move(u * W, v * H),
