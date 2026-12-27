@@ -1,7 +1,7 @@
 import gsap from 'gsap';
 import { W, H, S, font, clamp, inRect, rr, lines } from './kit.js';
 import { drawIcon } from './icons.js';
-import { createApps, askBtn } from './apps.js';
+import { createApps, askBtn, askField } from './apps.js';
 import { FILES } from '../../data/desktop.js';
 import { createAudio } from './audio.js';
 import { createSystem } from './system.js';
@@ -75,8 +75,7 @@ export function createDesktop({ hooks }) {
     { label: 'Dò mìn', icon: 'mine', open: ['mine'] },
     { label: 'Paint', icon: 'paint', open: ['paint'] },
     { label: 'Lì xì', icon: 'lixi', open: ['lixi'] },
-        { label: 'Media Player', icon: 'player', open: ['player'] },
-    { label: 'Dê Mùi Chat', icon: 'chat', open: ['chat'] },
+           { label: 'Dê Mùi 3D', icon: 'mascot', open: ['viewer'] },
     ...FILES.map((f) => ({ label: f.name, icon: 'txt', open: ['notepad', f.id] })),
   ];
   const deskRect = (i) => ({ x: 6 + Math.floor(i / 5) * 58, y: 8 + (i % 5) * 48, w: 56, h: 48 });
@@ -89,7 +88,7 @@ export function createDesktop({ hooks }) {
         { label: 'Media Player', icon: 'player', run: () => open('player') },
     { label: 'Dê Mùi Chat', icon: 'chat', run: () => open('chat') },
     { label: 'Lì xì', icon: 'lixi', run: () => open('lixi') },
-    { label: 'Ngày và giờ', icon: 'clock', run: () => open('clock') },
+    { label: 'Dê Mùi 3D', icon: 'mascot', run: () => open('viewer') },
   ];
   const startRight = [
     { label: 'Tài liệu của tôi', icon: 'docs', run: () => open('explorer', 'docs') },
@@ -105,8 +104,8 @@ export function createDesktop({ hooks }) {
   ];
 
   // Cửa sổ
-  wins.push(makeWin('ask', undefined, { x: 196, y: 30 }));
-  wins[0].k = 1;
+  wins.push(makeWin('ask', undefined, { x: W - 260 - 4, y: 22 }));
+    wins[0].k = 1;
   function makeWin(key, arg, at) {
     const app = apps[key], n = wins.length;
     const w = { id: arg ? `${key}:${arg}` : key, key, arg, app, k: 0, min: false, max: false, s: {}, pinned: app.pinned, w: app.w, h: app.h,
@@ -127,8 +126,7 @@ export function createDesktop({ hooks }) {
     gsap.to(w, { k: 1, duration: 0.3, ease: 'back.out(2)' });
   }
   function close(w) {
-    gsap.to(w, { k: 0, duration: 0.2, onComplete: () => { const i = wins.indexOf(w); if (i >= 0) wins.splice(i, 1); } });
-  }
+    gsap.to(w, { k: 0, duration: 0.2, onComplete: () => { w.app.dispose?.(w); const i = wins.indexOf(w); if (i >= 0) wins.splice(i, 1); } });  }
   function minimize(w) { gsap.to(w, { k: 0, duration: 0.18, onComplete: () => { w.min = true; w.k = 1; } }); }
   function restore(w) { w.min = false; w.k = 0.6; gsap.to(w, { k: 1, duration: 0.25, ease: 'back.out(2)' }); front(w); }
   function toggleMax(w) {
@@ -476,6 +474,10 @@ export function createDesktop({ hooks }) {
         .to(askUi, { press: 1, duration: 0.06 })
         .to(askUi, { press: 0, duration: 0.15 })
         .to(askUi, { mix: 0, duration: 0.5 }, '+=0.1');
+    },
+        fieldRect() {
+      const a = wins.find((v) => v.id === 'ask'), F = askField(a.w - 6);
+      return { x: a.x + 3 + F.x - 4, y: a.y + TITLE_H + F.y - 6, w: F.w + 8, h: F.h + 12 };
     },
     // 4 dòng mới ở bước 10:
     audio,                         // âm thanh (tạo ở bước 2)

@@ -16,16 +16,17 @@ export function setupTyping({ canvas, camera, computer, zoomer }) {
   const sync = () => { previous = input.value; computer.setText(input.value); };
 
   /** Gửi câu trả lời */
-  const submit = () => {
+    const submit = () => {
     computer.press('enter');
     const value = input.value.trim();
     if (!resolve || (!value && !resolve.optional)) return;
+    zoomer.loupe(false);
     resolve.done(value);
     resolve = null;
   };
   computer.hooks.submit = submit;
   // Cần gõ chữ: thu camera ra để thấy bàn phím rồi mới bật bàn phím điện thoại
-  computer.hooks.focus = () => { if (!resolve) return; zoomer.zoomOut(); input.focus(); };
+  computer.hooks.focus = () => { if (!resolve) return; zoomer.zoomOut(); zoomer.loupe(true); input.focus(); };
 
   /** Gõ ở đâu trên trang cũng vào được máy */
   addEventListener('keydown', (e) => {
@@ -132,7 +133,8 @@ export function setupTyping({ canvas, camera, computer, zoomer }) {
     function ask(question, placeholder, optional = false) {
     input.value = previous = '';
     computer.setQuestion(question, placeholder);
-    zoomer.zoomOut(); // cần bàn phím: thu camera ra
+        zoomer.zoomOut(); // cần bàn phím: thu camera ra rồi bật kính lúp
+    zoomer.loupe(true);
     input.focus();
     return new Promise((done) => (resolve = { done, optional }));
   }

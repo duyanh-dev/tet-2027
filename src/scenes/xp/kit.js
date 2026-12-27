@@ -1,5 +1,5 @@
-/** Màn hình logic 512×288, canvas thật gấp S lần cho nét */
-export const W = 512, H = 288, S = 2;
+/** Màn hình logic 384×288, canvas thật gấp S lần cho nét */
+export const W = 384, H = 288, S = 3; // hạ S xuống 2 nếu máy yếu bị giật
 export const UI = "Tahoma, 'Be Vietnam Pro', sans-serif";
 export const font = (px, bold = false) => `${bold ? 'bold ' : ''}${px}px ${UI}`;
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));

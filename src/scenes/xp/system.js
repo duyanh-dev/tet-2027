@@ -62,14 +62,15 @@ export function createSystem({ audio }) {
     const tw = c.measureText('Tết ').width;
     c.fillText('Tết', 30, 118);
     c.fillStyle = '#f58a2b'; c.font = `italic bold 20px ${UIB}`; c.fillText('OS', 30 + tw, 104);
-    c.fillStyle = '#fff'; c.font = font(12); c.fillText('Để bắt đầu, hãy bấm vào tên người dùng', 30, 150);
+    c.fillStyle = '#fff'; c.font = font(12); c.fillText('Bấm vào tên của bạn', 30, 150);
     const lg = c.createLinearGradient(0, 60, 0, H - 60);
     lg.addColorStop(0, 'rgba(255,255,255,0)'); lg.addColorStop(0.5, 'rgba(255,255,255,0.6)'); lg.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = lg; c.fillRect(W / 2, 60, 1, H - 120);
-    if (sys.welcome > 0.3) { c.fillStyle = 'rgba(20,50,150,0.5)'; rr(c, W / 2 + 22, 100, 210, 54, 6); c.fill(); }
-    drawIcon(c, 'user', W / 2 + 30, 108, 38);
-    c.fillStyle = '#fff'; c.font = font(14, true); c.fillText('Khách mời Tết 2027', W / 2 + 76, 122);
-    c.font = font(10); c.fillText(sys.welcome > 0.5 ? 'Đang tải cài đặt cá nhân của bạn...' : 'Bấm để đăng nhập', W / 2 + 76, 140);
+        const rx = W / 2 + 12, bw = W - rx - 10;
+    if (sys.welcome > 0.3) { c.fillStyle = 'rgba(20,50,150,0.5)'; rr(c, rx, 100, bw, 54, 6); c.fill(); }
+    drawIcon(c, 'user', rx + 8, 108, 38);
+    c.fillStyle = '#fff'; c.font = font(12, true); c.fillText('Khách mời Tết 2027', rx + 54, 122, bw - 60);
+    c.font = font(10); c.fillText(sys.welcome > 0.5 ? 'Đang tải cài đặt...' : 'Bấm để đăng nhập', rx + 54, 140, bw - 60);
     drawIcon(c, 'power', 12, H - 32, 20);
     c.font = font(11); c.fillText('Tắt máy', 38, H - 22);
   }

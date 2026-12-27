@@ -684,8 +684,12 @@ export function createWorld({ shadows = true } = {}) {
       else { t.position.set(side * (narrow ? 3.9 : 6.1), -0.5, -3); t.scale.setScalar(narrow ? 0.85 : 1.1); }
       t.userData.lean = -side * 0.08;
     });
-    lanterns.forEach(([l, x]) => l.position.set(x * (narrow ? 3.1 : 5.6), (Math.abs(x) === 1 ? 7.1 : 8.2) + (narrow ? 1.0 : 0), -2)); // màn dọc nâng đèn lên để không che linh vật/máy
-    phucDiamond.position.set(0, narrow ? 10.2 : 8.9, -2.2);
+        lanterns.forEach(([l, x]) => {
+      const inner = Math.abs(x) < 1;
+      l.visible = !(narrow && inner); // màn dọc chỉ giữ 2 đèn ngoài cho đỡ rối
+      l.position.set(x * (narrow ? 3.4 : 5.6), narrow ? 9.6 : Math.abs(x) === 1 ? 7.1 : 8.2, -2);
+    });
+    phucDiamond.position.set(0, narrow ? 11.6 : 8.9, -2.2);
     garland(narrow ? 3.7 : 8.6, narrow ? 10.4 : 8.1, -3);
     hoiAnLine(narrow ? 4.4 : 10.5, narrow ? 12.6 : 10.9, -5.5, narrow ? 0.9 : 1.2);
     fallen.visible = !narrow; // màn dọc bỏ hoa rải dưới đất cho gọn

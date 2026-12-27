@@ -34,3 +34,9 @@ html,body { margin:0; height:100%; overflow:hidden; background:#2b1714; color:va
 .cine-cap { position:fixed; left:50%; bottom:calc(36px + env(safe-area-inset-bottom)); translate:-50% 0; width:max-content; max-width:88vw; text-align:center; color:#ffe9c8; font:600 13px/1.6 'Be Vietnam Pro',sans-serif; letter-spacing:.2em; text-transform:uppercase; text-shadow:0 2px 12px #000; opacity:0; pointer-events:none; z-index:22; }
 .cine-skip { position:fixed; top:calc(14px + env(safe-area-inset-top)); right:14px; z-index:41; padding:8px 18px; border-radius:30px; font:inherit; font-size:13px; background:#ffffff26; border:1px solid #ffffff55; color:#fff; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
 #letter { z-index:25; }
+
+#loupe { position:fixed; top:calc(54px + env(safe-area-inset-top)); left:50%; translate:-50% 0; width:min(86vw,380px); padding:6px; border-radius:22px; background:var(--glass); border:1px solid #fff; box-shadow:0 14px 40px #00000055, inset 0 1px 0 #fff; backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); z-index:21; pointer-events:none; }
+#loupe[hidden] { display:none; }
+#loupe canvas { display:block; width:100%; border-radius:16px; background:#fff; }
+#loupe::after { content:''; position:absolute; inset:6px; border-radius:16px; background:linear-gradient(115deg, rgba(255,255,255,.38) 0%, rgba(255,255,255,0) 36%); pointer-events:none; }
+#loupe .tag { position:absolute; right:16px; top:-10px; padding:2px 9px; border-radius:10px; background:#c4443f; color:#fff; font:600 10px 'Be Vietnam Pro',sans-serif; letter-spacing:.04em; box-shadow:0 4px 10px #0003; }

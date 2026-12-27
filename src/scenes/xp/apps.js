@@ -2,9 +2,13 @@ import gsap from 'gsap';
 import { FILES, LIXI, TET_DATE, TET_LABEL, HOME_URL } from '../../data/desktop.js';
 import { font, inRect, clamp, rr, lines, xpButton, bevel } from './kit.js';
 import { drawIcon } from './icons.js';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createMascot } from '../mascot.js';
 
 export const askBtn = (cw, ch) => ({ x: cw - 86, y: ch - 32, w: 78, h: 23 });
-const ASK_FIELD = { x: 56, y: 54, w: 228, h: 22 };
+export const askField = (cw) => ({ x: 52, y: 56, w: cw - 62, h: 22 });
+const choiceRect = (i, cw) => ({ x: 14, y: 52 + i * 24, w: cw - 28, h: 22 });
 const file = (w) => FILES.find((f) => f.id === w.arg) ?? FILES[0];
 const pad2 = (n) => String(n).padStart(2, '0');
 
@@ -123,39 +127,56 @@ function toolIcon(c, tool, r) {
 export function createApps(env) {
   const apps = {};
 
-  apps.ask = {
-    title: 'Chào Xuân Đinh Mùi 2027', icon: 'msg', w: 300, h: 176, fixed: true, pinned: true,
+    apps.ask = {
+    title: 'Chào Xuân Đinh Mùi 2027', icon: 'msg', w: 260, h: 204, fixed: true, pinned: true,
     draw(c, w, t, cw, ch, m) {
-      const a = env.hooks.ask(), B = askBtn(cw, ch);
+      const a = env.hooks.ask(), B = askBtn(cw, ch), F = askField(cw);
       c.fillStyle = '#ece9d8'; c.fillRect(0, 0, cw, ch);
-      drawIcon(c, 'msg', 12, 14, 32);
+      drawIcon(c, 'msg', 10, 10, 32);
       c.save(); c.globalAlpha = a.q; c.translate(0, (1 - a.q) * 8); c.textAlign = 'left';
-      c.fillStyle = '#6b6b6b'; c.font = font(10); c.fillText(`Bước ${a.step} / 3`, 56, 12);
+      c.fillStyle = '#6b6b6b'; c.font = font(10); c.fillText(`Bước ${a.step} / 3`, 52, 10);
       c.fillStyle = '#000'; c.font = font(13, true);
-      lines(c, a.question, 230).forEach((l, i) => c.fillText(l, 56, 30 + i * 16));
+      lines(c, a.question, cw - 62).forEach((l, i) => c.fillText(l, 52, 27 + i * 16));
       c.restore();
-      const F = ASK_FIELD;
-      c.fillStyle = '#fff'; c.fillRect(F.x, F.y, F.w, F.h);
-      c.strokeStyle = '#7f9db9'; c.lineWidth = 1; c.strokeRect(F.x + 0.5, F.y + 0.5, F.w - 1, F.h - 1);
-      const shown = (a.value || a.placeholder).slice(-28);
-      c.font = font(12); c.textAlign = 'left'; c.fillStyle = a.value ? '#000' : '#9a9a9a';
-      c.fillText(shown, F.x + 5, F.y + F.h / 2 + 1, F.w - 10);
-      if (Math.floor(t * 2) % 2 === 0) {
-        c.fillStyle = '#000';
-        c.fillRect(F.x + 5 + (a.value ? Math.min(c.measureText(shown).width, F.w - 10) + 1 : 0), F.y + 4, 1, 14);
+      if (a.choices) {
+        a.choices.forEach((label, i) => {
+          const r = choiceRect(i, cw), on = a.picked === i, hov = m && inRect(m.x, m.y, r) && a.picked < 0;
+          if (hov || on) { c.fillStyle = on ? '#dbe8ff' : '#eaf1ff'; rr(c, r.x, r.y, r.w, r.h, 4); c.fill(); }
+          const cx = r.x + 13, cy = r.y + r.h / 2;
+          const g = c.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, 7);
+          g.addColorStop(0, '#fff'); g.addColorStop(1, '#d6d2c2');
+          c.fillStyle = g; c.beginPath(); c.arc(cx, cy, 6.5, 0, 7); c.fill();
+          c.strokeStyle = '#1c5180'; c.lineWidth = 1; c.stroke();
+          if (on) { c.fillStyle = '#21a121'; c.beginPath(); c.arc(cx, cy, 3.2, 0, 7); c.fill(); }
+          c.fillStyle = '#000'; c.font = font(11, on); c.textAlign = 'left';
+          c.fillText(label, r.x + 28, cy + 0.5, r.w - 32);
+        });
+      } else {
+        c.fillStyle = '#fff'; c.fillRect(F.x, F.y, F.w, F.h);
+        c.strokeStyle = '#7f9db9'; c.lineWidth = 1; c.strokeRect(F.x + 0.5, F.y + 0.5, F.w - 1, F.h - 1);
+        const shown = (a.value || a.placeholder).slice(-26);
+        c.font = font(12); c.textAlign = 'left'; c.fillStyle = a.value ? '#000' : '#9a9a9a';
+        c.fillText(shown, F.x + 5, F.y + F.h / 2 + 1, F.w - 10);
+        if (Math.floor(t * 2) % 2 === 0) {
+          c.fillStyle = '#000';
+          c.fillRect(F.x + 5 + (a.value ? Math.min(c.measureText(shown).width, F.w - 10) + 1 : 0), F.y + 4, 1, 14);
+        }
+        c.fillStyle = '#6b6b6b'; c.font = font(10);
+        c.fillText('Nhấn Enter hoặc bấm nút để tiếp tục', F.x, F.y + 36);
+        xpButton(c, B, 'Tiếp tục', { def: true, hover: m && inRect(m.x, m.y, B), down: env.askUi.press > 0.3 });
       }
-      c.fillStyle = '#6b6b6b'; c.font = font(10);
-      c.fillText('Nhấn Enter hoặc bấm nút để tiếp tục', F.x, F.y + 36);
-      const px = 56, py = ch - 28; // thanh tiến độ XP
-      c.fillStyle = '#fff'; rr(c, px, py, 150, 12, 3); c.fill();
-      c.strokeStyle = '#686868'; rr(c, px + 0.5, py + 0.5, 149, 11, 3); c.stroke();
+      const px = 52, py = ch - 28, pw = cw - 52 - (a.choices ? 14 : 100); // thanh tiến độ XP
+      c.fillStyle = '#fff'; rr(c, px, py, pw, 12, 3); c.fill();
+      c.strokeStyle = '#686868'; rr(c, px + 0.5, py + 0.5, pw - 1, 11, 3); c.stroke();
       c.fillStyle = '#37c837';
-      for (let i = 0, n = Math.round(16 * a.prog); i < n; i++) c.fillRect(px + 3 + i * 9, py + 3, 7, 6);
-      xpButton(c, B, 'Tiếp tục', { def: true, hover: m && inRect(m.x, m.y, B), down: env.askUi.press > 0.3 });
+      const total = Math.floor((pw - 6) / 9);
+      for (let i = 0, n = Math.round(total * a.prog); i < n; i++) c.fillRect(px + 3 + i * 9, py + 3, 7, 6);
     },
     click(x, y, w) {
+      const a = env.hooks.ask();
+      if (a.choices) return void a.choices.forEach((_, i) => inRect(x, y, choiceRect(i, w.cw)) && env.hooks.pick?.(i));
       if (inRect(x, y, askBtn(w.cw, w.ch))) env.hooks.submit?.();
-      else if (inRect(x, y, ASK_FIELD)) env.hooks.focus?.();
+      else if (inRect(x, y, askField(w.cw))) env.hooks.focus?.();
     },
   };
 
@@ -202,7 +223,7 @@ export function createApps(env) {
   };
 
   apps.explorer = {
-    icon: 'folder', w: 400, h: 252,
+    icon: 'folder', w: 372, h: 252,
     title: (w) => FS[w.s.stack.at(-1)].title,
     init(w) { w.s.stack = [w.arg ?? 'computer']; w.s.sel = -1; w.s.last = { i: -1, t: -9 }; },
     menus: [
@@ -472,7 +493,7 @@ export function createApps(env) {
   };
 
   apps.ie = {
-    title: () => 'Duy Anh · Xuân Đinh Mùi - Microsoft Internet Explorer', icon: 'ie', w: 380, h: 240,
+    title: () => 'Duy Anh · Xuân Đinh Mùi - Microsoft Internet Explorer', icon: 'ie', w: 372, h: 240,
     menus: [{ label: 'Tệp', items: [['Đóng', (w) => env.close(w)]] }, { label: 'Trợ giúp', items: [['Giới thiệu', () => env.open('about')]] }],
     init(w) { w.s.load = 0; gsap.to(w.s, { load: 1, duration: 1.4, ease: 'power1.inOut' }); },
     draw(c, w, t, cw, ch, m) {
@@ -619,6 +640,102 @@ export function createApps(env) {
     click(x, y, w) {
       const hit = w.s.chipRects.find(({ r }) => inRect(x, y, r));
       if (hit) reply(w, hit.label);
+    },
+  };
+
+    // Dê Mùi 3D: trình xem mô hình WebGL riêng chạy bên trong màn hình máy tính
+  const VIEW = { x: 6, y: 6, w: 176, h: 176 };
+  const vbtn = (i, cw) => ({ x: 190, y: 8 + i * 28, w: cw - 196, h: 22 });
+  function setWire(s, on) {
+    s.wire = on;
+    s.scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((mt) => (mt.wireframe = on)); });
+  }
+  function snap(w) {
+    const s = w.s;
+    s.renderer.render(s.scene, s.cam); // phải chụp ngay sau khi vẽ thì mới có ảnh
+    const a = document.createElement('a');
+    a.href = s.renderer.domElement.toDataURL('image/png');
+    a.download = 'de-mui-3d.png';
+    a.click();
+    s.flash = 1;
+    gsap.to(s, { flash: 0, duration: 0.5 });
+    env.audio.tada();
+  }
+  apps.viewer = {
+    title: 'Dê Mùi 3D - Trình xem mô hình', icon: 'mascot', w: 300, h: 232, fixed: true,
+    menus: [
+      { label: 'Tệp', items: [['Chụp ảnh…', (w) => snap(w)], ['Thoát', (w) => env.close(w)]] },
+      { label: 'Xem', items: [['Khung lưới', (w) => setWire(w.s, !w.s.wire)], ['Tự xoay', (w) => (w.s.auto = !w.s.auto)]] },
+    ],
+    init(w) {
+      const s = w.s;
+      s.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      s.renderer.setPixelRatio(1);
+      s.renderer.setSize(VIEW.w * 2, VIEW.h * 2);
+      s.renderer.toneMapping = THREE.NeutralToneMapping;
+      s.scene = new THREE.Scene();
+      s.scene.environment = new THREE.PMREMGenerator(s.renderer).fromScene(new RoomEnvironment()).texture;
+      s.cam = new THREE.PerspectiveCamera(32, 1, 0.1, 50);
+      s.cam.position.set(0, 1.6, 6.2);
+      s.cam.lookAt(0, 1.15, 0);
+      const key = new THREE.DirectionalLight(0xfff0d8, 2.2);
+      key.position.set(3, 5, 4);
+      s.scene.add(key, new THREE.HemisphereLight(0xffe0d0, 0x403050, 0.8));
+      s.pivot = new THREE.Group();
+      s.mascot = createMascot();
+      s.pivot.add(s.mascot.group);
+      const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.35, 0.12, 48), new THREE.MeshStandardMaterial({ color: 0x8a5a78, roughness: 0.5 }));
+      pedestal.position.y = -0.06;
+      s.pivot.add(pedestal);
+      s.scene.add(s.pivot);
+      let verts = 0, tris = 0;
+      s.scene.traverse((o) => {
+        const p = o.geometry?.attributes?.position;
+        if (p) { verts += p.count; tris += (o.geometry.index ? o.geometry.index.count : p.count) / 3; }
+      });
+      Object.assign(s, { verts, tris: Math.round(tris), auto: true, wire: false, dragging: false, flash: 0, fps: 60, lastT: 0, lx: 0 });
+    },
+    dispose(w) { w.s.renderer?.dispose(); w.s.renderer?.forceContextLoss(); },
+    draw(c, w, t, cw, ch, m) {
+      const s = w.s, dt = Math.min(0.1, t - (s.lastT || t));
+      s.lastT = t;
+      if (s.auto && !s.dragging) s.pivot.rotation.y += dt * 0.6;
+      s.mascot.update(t);
+      s.renderer.render(s.scene, s.cam);
+      s.fps += ((1 / Math.max(dt, 0.001)) - s.fps) * 0.1;
+      c.fillStyle = '#ece9d8'; c.fillRect(0, 0, cw, ch);
+      const g = c.createLinearGradient(0, VIEW.y, 0, VIEW.y + VIEW.h);
+      g.addColorStop(0, '#3a2f55'); g.addColorStop(1, '#c88aa0');
+      c.fillStyle = g; rr(c, VIEW.x, VIEW.y, VIEW.w, VIEW.h, 4); c.fill();
+      c.drawImage(s.renderer.domElement, VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+      if (s.flash > 0.01) { c.fillStyle = `rgba(255,255,255,${s.flash})`; rr(c, VIEW.x, VIEW.y, VIEW.w, VIEW.h, 4); c.fill(); }
+      c.strokeStyle = '#7f9db9'; c.lineWidth = 1; rr(c, VIEW.x + 0.5, VIEW.y + 0.5, VIEW.w - 1, VIEW.h - 1, 4); c.stroke();
+      c.save();
+      c.textAlign = 'left'; c.font = font(9); c.fillStyle = '#fff';
+      c.shadowColor = 'rgba(0,0,0,0.7)'; c.shadowOffsetX = 1; c.shadowOffsetY = 1;
+      c.fillText(`Đỉnh ${s.verts} · Tam giác ${s.tris} · ${Math.round(s.fps)} FPS`, VIEW.x + 6, VIEW.y + VIEW.h - 8);
+      c.restore();
+      ['Vẫy tay', 'Nhảy', s.wire ? 'Khung lưới: BẬT' : 'Khung lưới', s.auto ? 'Tự xoay: BẬT' : 'Tự xoay: tắt', 'Chụp ảnh'].forEach((label, i) => {
+        const r = vbtn(i, cw);
+        xpButton(c, r, label, { hover: m && inRect(m.x, m.y, r), down: (i === 2 && s.wire) || (i === 3 && s.auto) });
+      });
+      c.fillStyle = '#6b6b6b'; c.font = font(10); c.textAlign = 'left';
+      lines(c, 'Kéo trong khung để xoay mô hình.', cw - 196).forEach((l, i) => c.fillText(l, 190, 160 + i * 12));
+    },
+    down(x, y, w) {
+      if (!inRect(x, y, VIEW)) return false;
+      w.s.dragging = true; w.s.lx = x;
+      return true;
+    },
+    move(x, y, w) { const s = w.s; if (s.dragging) { s.pivot.rotation.y += (x - s.lx) * 0.02; s.lx = x; } },
+    up(w) { w.s.dragging = false; },
+    click(x, y, w) {
+      const s = w.s;
+      if (inRect(x, y, vbtn(0, w.cw))) s.mascot.wave();
+      else if (inRect(x, y, vbtn(1, w.cw))) { s.mascot.hop(0.4); s.mascot.setMood('happy', 1.5); }
+      else if (inRect(x, y, vbtn(2, w.cw))) setWire(s, !s.wire);
+      else if (inRect(x, y, vbtn(3, w.cw))) s.auto = !s.auto;
+      else if (inRect(x, y, vbtn(4, w.cw))) snap(w);
     },
   };
 

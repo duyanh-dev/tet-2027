@@ -144,6 +144,20 @@ const DRAW = {
     c.fillStyle = '#fff';
     [[9, 11], [13, 11], [17, 11]].forEach(([x, y]) => { c.beginPath(); c.arc(x, y, 1.3, 0, Math.PI * 2); c.fill(); });
   },
+    mascot(c) {
+    c.fillStyle = '#f6e6b8';
+    poly(c, '#f6e6b8', [[9, 11], [12, 2], [15, 11]]);
+    poly(c, '#f6e6b8', [[17, 11], [20, 2], [23, 11]]);
+    c.fillStyle = '#d9534f'; rr(c, 7, 22, 18, 9, 4); c.fill();
+    c.fillStyle = lg(c, 8, 28, '#e4f87a', '#b5dc34'); c.beginPath(); c.ellipse(16, 17, 12, 10, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#cdf24a'; c.beginPath(); c.ellipse(3.5, 16, 4, 2, 0.5, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(28.5, 16, 4, 2, -0.5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#1d2410';
+    [11.5, 20.5].forEach((x) => { c.beginPath(); c.ellipse(x, 16, 1.9, 2.6, 0, 0, Math.PI * 2); c.fill(); });
+    c.fillStyle = '#fff'; [11, 20].forEach((x) => c.fillRect(x, 14.5, 1, 1));
+    c.fillStyle = 'rgba(255,110,140,0.55)';
+    [7, 25].forEach((x) => { c.beginPath(); c.ellipse(x, 20, 2.4, 1.5, 0, 0, Math.PI * 2); c.fill(); });
+  },
 };
 
 /** Vẽ icon: ưu tiên ảnh PNG trong public/icons, không có thì dùng bản vẽ code */

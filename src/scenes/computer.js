@@ -8,6 +8,7 @@ import { createDesktop, W, H, S } from './xp/desktop.js';
 const U = 0.58; // bước phím
 const CAP = 0xefe6d6;
 const HOT = new THREE.Color(0xffa13a);
+const SW = 5.7, SH = 4.275; // màn hình 4:3
 const cream = () => new THREE.MeshPhysicalMaterial({ color: CAP, roughness: 0.45, clearcoat: 0.3 });
 
 /** Thêm khối bo góc vào group */
@@ -49,12 +50,14 @@ function makeKey(id, label, w, x, z, parent, keys) {
   if (id) keys[id] = { key, material, x, z, base: material.color.clone() };
 }
 
-/** Máy tính all-in-one viền mỏng: màn hình Windows XP thao tác được, bàn phím thật, linh vật ngồi trên */
+/** Máy tính all-in-one màn hình 4:3 viền mỏng: Windows XP thao tác được, bàn phím thật, linh vật ngồi trên */
 export function createComputer() {
   const group = new THREE.Group();
   const body = new THREE.Group();
   body.position.y = -0.22; // ngồi sát bục
   group.add(body);
+  const monitor = new THREE.Group(); // màn hình + chân đế; phóng to được trên điện thoại
+  body.add(monitor);
   const keys = {};
   const noRay = (o) => (o.raycast = () => {}); // không cản tia chạm
 
@@ -66,14 +69,14 @@ export function createComputer() {
     c.fillStyle = g;
     c.fillRect(0, 0, 128, 128);
   }).texture;
-  const aura = new THREE.Mesh(new THREE.PlaneGeometry(11, 7), new THREE.MeshBasicMaterial({ map: halo, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
-  aura.position.set(0, 2.95, -1.8);
+  const aura = new THREE.Mesh(new THREE.PlaneGeometry(11, 8), new THREE.MeshBasicMaterial({ map: halo, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false }));
+  aura.position.set(0, 3.6, -1.8);
   noRay(aura);
-  body.add(aura);
+  monitor.add(aura);
 
-  // Thân máy viền mỏng: vỏ kem 6.0×3.8, viền kính đen 5.8×3.3, màn hình 5.7×3.2
-  box(body, [6.0, 3.8, 0.34], cream(), [0, 3.05, -1.1], 0.16);
-  box(body, [5.8, 3.3, 0.05], new THREE.MeshPhysicalMaterial({ color: 0x0b0b0e, roughness: 0.2, clearcoat: 1 }), [0, 3.2, -0.925], 0.05);
+  // Thân máy: vỏ kem 6.0×4.875, viền kính đen 5.8×4.375, màn hình 5.7×4.275
+  box(monitor, [6.0, 4.875, 0.34], cream(), [0, 3.5875, -1.1], 0.16);
+  box(monitor, [5.8, 4.375, 0.05], new THREE.MeshPhysicalMaterial({ color: 0x0b0b0e, roughness: 0.2, clearcoat: 1 }), [0, 3.7375, -0.925], 0.05);
   const logo = canvasTexture(64, 64, (c) => {
     c.fillStyle = '#d9a441';
     for (let i = 0; i < 5; i++) {
@@ -83,33 +86,37 @@ export function createComputer() {
   }).texture;
   const logoMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), new THREE.MeshBasicMaterial({ map: logo, transparent: true, alphaTest: 0.4 }));
   logoMesh.position.set(0, 1.33, -0.928);
-  body.add(logoMesh);
+  monitor.add(logoMesh);
   const cam = new THREE.Mesh(new THREE.CircleGeometry(0.03, 16), new THREE.MeshBasicMaterial({ color: 0x2a2a35 }));
-  cam.position.set(0, 4.9, -0.928);
-  body.add(cam);
+  cam.position.set(0, 5.97, -0.928);
+  monitor.add(cam);
   const metal = new THREE.MeshStandardMaterial({ color: 0xd9cdb8, metalness: 0.6, roughness: 0.35 });
-  box(body, [0.9, 1.2, 0.14], metal, [0, 0.55, -1.1], 0.04);
-  box(body, [2.4, 0.08, 1.5], metal, [0, 0.04, -0.95], 0.04);
+  box(monitor, [0.9, 1.2, 0.14], metal, [0, 0.55, -1.1], 0.04);
+  box(monitor, [2.4, 0.08, 1.5], metal, [0, 0.04, -0.95], 0.04);
+  const led = new THREE.Mesh(new THREE.CircleGeometry(0.025, 12), new THREE.MeshBasicMaterial({ color: 0xffa94d }));
+  led.position.set(2.7, 1.33, -0.928);
+  monitor.add(led);
 
   // Màn hình (canvas) + lớp phản chiếu kính
   const { ctx, texture } = canvasTexture(W * S, H * S);
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(5.7, 3.206), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
-  screen.position.set(0, 3.2, -0.895);
-  body.add(screen);
-  const glare = canvasTexture(256, 144, (c) => {
-    const g = c.createLinearGradient(0, 0, 256, 144);
+  texture.anisotropy = 4;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+  screen.position.set(0, 3.7375, -0.895);
+  monitor.add(screen);
+  const glare = canvasTexture(256, 192, (c) => {
+    const g = c.createLinearGradient(0, 0, 256, 192);
     g.addColorStop(0, 'rgba(255,255,255,0.0)');
     g.addColorStop(0.35, 'rgba(255,255,255,0.08)');
     g.addColorStop(0.5, 'rgba(255,255,255,0.0)');
     g.addColorStop(0.7, 'rgba(255,255,255,0.04)');
     g.addColorStop(1, 'rgba(255,255,255,0.0)');
     c.fillStyle = g;
-    c.fillRect(0, 0, 256, 144);
+    c.fillRect(0, 0, 256, 192);
   }).texture;
-  const glareMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.7, 3.206), new THREE.MeshBasicMaterial({ map: glare, transparent: true, depthWrite: false, toneMapped: false }));
-  glareMesh.position.set(0, 3.2, -0.89);
+  const glareMesh = new THREE.Mesh(new THREE.PlaneGeometry(SW, SH), new THREE.MeshBasicMaterial({ map: glare, transparent: true, depthWrite: false, toneMapped: false }));
+  glareMesh.position.set(0, 3.7375, -0.89);
   noRay(glareMesh);
-  body.add(glareMesh);
+  monitor.add(glareMesh);
 
   // Đế bàn phím + phím
   box(body, [7.15, 0.16, 3.3], new THREE.MeshStandardMaterial({ color: 0xd9cdb8, roughness: 0.5 }), [0, 0.03, 1.9], 0.06);
@@ -151,23 +158,35 @@ export function createComputer() {
   // Linh vật ngồi trên mép máy, chạm vào thì vẫy tay
   const mascot = createMascot();
   mascot.group.scale.setScalar(0.8);
-  mascot.group.position.set(2.05, 4.95, -1.05);
+  mascot.group.position.set(2.05, 6.025, -1.05);
   mascot.group.traverse((o) => (o.userData.id = 'mascot'));
-  body.add(mascot.group);
+  monitor.add(mascot.group);
 
-    // Màn hình hắt ánh sáng lên bàn phím và linh vật; đèn nguồn ở cằm máy
+  // Màn hình hắt ánh sáng lên bàn phím và linh vật
   const glowLight = new THREE.PointLight(0xbcd4ff, 0, 8, 2);
-  glowLight.position.set(0, 3.1, -0.3);
-  body.add(glowLight);
-  const led = new THREE.Mesh(new THREE.CircleGeometry(0.025, 12), new THREE.MeshBasicMaterial({ color: 0xffa94d }));
-  led.position.set(2.7, 1.33, -0.928);
-  body.add(led);
+  glowLight.position.set(0, 3.6, -0.3);
+  monitor.add(glowLight);
+
+  // Kích thước màn hình theo bố cục; trên màn dọc phóng to 18% cho rộng bằng bàn phím
+  const metrics = { at: new THREE.Vector3(0, 3.7375 - 0.22, -0.895), w: SW, h: SH };
+  function layout(narrow) {
+    const s = narrow ? 1.18 : 1;
+    monitor.scale.setScalar(s);
+    monitor.position.set(0, 0, -1.1 * (1 - s));
+    metrics.at.set(0, 3.7375 * s - 0.22, -1.1 + 0.205 * s);
+    metrics.w = SW * s;
+    metrics.h = SH * s;
+  }
 
   // Trạng thái câu hỏi (màn hình đọc qua hooks.ask)
   let question = 'Bạn là ai?', placeholder = 'Tên của bạn', value = '', step = 0;
+  let choices = null, picked = -1, chooser = null;
   const ui = { q: 1, prog: 1 / 3 };
-  const hooks = { submit: null, focus: null, ask: () => ({ question, placeholder, value, step: Math.max(1, step), q: ui.q, prog: ui.prog }) };
-    hooks.react = (k) => {
+  const hooks = {
+    submit: null, focus: null,
+    ask: () => ({ question, placeholder, value, step: Math.max(1, step), q: ui.q, prog: ui.prog, choices, picked }),
+  };
+  hooks.react = (k) => {
     if (k === 'wave') mascot.wave();
     else { mascot.hop(0.3); mascot.setMood('happy', 1.5); }
   };
@@ -185,11 +204,32 @@ export function createComputer() {
   }
   const setText = (v) => (value = v);
 
+  /** Câu hỏi chọn ngay trên màn hình: trả về nhãn người dùng chọn */
+  function choose(q, options) {
+    setQuestion(q, '');
+    choices = options;
+    picked = -1;
+    return new Promise((done) => (chooser = done));
+  }
+  hooks.pick = (i) => {
+    if (!choices || picked >= 0) return;
+    picked = i;
+    desktop.audio.ding();
+    mascot.hop(0.25);
+    mascot.setMood('happy', 1.2);
+    gsap.delayedCall(0.5, () => {
+      const label = choices[i], done = chooser;
+      choices = null;
+      chooser = null;
+      done(label);
+    });
+  };
+
   /** Phím lún sâu, đổi sang màu cam rồi tắt dần, bong bóng chữ nổi lên, linh vật nhảy */
   function press(id) {
     const k = keys[id];
     if (!k) return;
-        desktop.audio.key();
+    desktop.audio.key();
     desktop.poke();
     mascot.hop(id === 'enter' ? 0.35 : 0.09);
     if (id === 'enter') { mascot.setMood('happy'); desktop.enter(); }
@@ -199,8 +239,15 @@ export function createComputer() {
     showBubble(k, id === 'space' ? 'Space' : id === 'backspace' ? '⌫' : id === 'enter' ? '↵' : id.toUpperCase());
   }
 
-  /** Gọi mỗi khung hình */
-   let lastDraw = -1, lit = 0;
+  // Kính lúp: sao chép ô nhập trên màn hình sang một canvas DOM
+  let loupe = null, lctx = null;
+  function setLoupe(el) {
+    loupe = el;
+    lctx = el ? el.getContext('2d') : null;
+    if (el) { const r = desktop.fieldRect(); el.width = 720; el.height = Math.round((720 * r.h) / r.w); }
+  }
+
+  let lastDraw = -1, lit = 0;
   /** Gọi mỗi khung hình */
   function update(t) {
     mascot.update(t);
@@ -212,21 +259,22 @@ export function createComputer() {
       lastDraw = t;
       desktop.draw(ctx, t);
       texture.needsUpdate = true;
+      if (lctx) { const r = desktop.fieldRect(); lctx.drawImage(ctx.canvas, r.x * S, r.y * S, r.w * S, r.h * S, 0, 0, loupe.width, loupe.height); }
     }
   }
 
+  layout(false);
   desktop.draw(ctx, 0);
   texture.needsUpdate = true;
   return {
-    group, screen, hooks, mascot, setText, setQuestion, press, update,
-        boot: () => desktop.boot(),
-
+    group, screen, hooks, mascot, metrics, audio: desktop.audio,
+    setText, setQuestion, choose, press, update, layout, setLoupe,
+    boot: () => desktop.boot(),
     // Thao tác trên màn hình: u, v chuẩn hoá 0..1 (v tính từ trên xuống)
     screenDown: (u, v) => desktop.down(u * W, v * H),
     screenMove: (u, v) => desktop.move(u * W, v * H),
     screenUp: () => desktop.up(),
     screenClick: (u, v, opts) => desktop.click(u * W, v * H, opts),
     screenHover: (u, v) => desktop.hover(u == null ? null : u * W, v * H),
-        audio: desktop.audio,
   };
 }
