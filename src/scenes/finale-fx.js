@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
+import { layout, writer } from './handwriting.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { canvasTexture } from './materials.js';
 
@@ -410,24 +411,30 @@ export function cinema({ scene, camera, canvas, audio }) {
   };
   const TYPE = "500 40px 'Courier New', monospace";
   function paginate(text) {
-    const c = document.createElement('canvas').getContext('2d'); c.font = TYPE;
-    const lines = [];
-    for (const para of text.split('\n').filter(Boolean)) {
-      let line = '';
-      for (const w of para.split(' ')) {
-        if (line && c.measureText(line + ' ' + w).width > 800) { lines.push(line); line = w; } else line += (line ? ' ' : '') + w;
-      }
-      lines.push(line, '');
-    }
-    const n = Math.max(1, Math.ceil(lines.length / 15));
-    return Array.from({ length: n }, (_, p) => paper(1024, 1352, '#efe3c6', (g) => {
-      g.strokeStyle = '#8a5a3a55'; g.lineWidth = 2; g.strokeRect(54, 54, 916, 1244);
-      blossom(g, 870, 130, 20, '#b4524a'); blossom(g, 915, 170, 11, '#c9766a');
-      g.fillStyle = '#8a5a3a'; g.font = "italic 500 30px Georgia, serif"; g.fillText('Xuân Đinh Mùi · 2027', 112, 132);
-      g.fillStyle = '#35271c'; g.font = TYPE;
-      lines.slice(p * 15, p * 15 + 15).forEach((l, i) => g.fillText(l, 112, 232 + i * 68));
-      if (n > 1) { g.fillStyle = '#8a5a3a'; g.fillText(`${p + 1}/${n}`, 860, 1262); }
-    }));
+    const all = layout(text, { lineHeight: 84 }), n = all.length;
+    return all.map((strokes, p) => {
+      const map = paper(1024, 1352, '#efe3c6', (g) => {
+        g.strokeStyle = '#8a5a3a55'; g.lineWidth = 2; g.strokeRect(54, 54, 916, 1244);
+        blossom(g, 870, 130, 20, '#b4524a'); blossom(g, 915, 170, 11, '#c9766a');
+        g.fillStyle = '#8a5a3a'; g.font = "italic 500 30px Georgia, serif"; g.fillText('Xuân Đinh Mùi · 2027', 112, 132);
+        if (n > 1) g.fillText(`${p + 1} / ${n}`, 860, 1262);
+      });
+      return { map, pen: writer(map.image, strokes) };
+    });
+  }
+  // bút máy: ngòi đặt tại gốc toạ độ, thân nghiêng về phía người viết
+  function fountainPen() {
+    const g = new THREE.Group(), body = new THREE.Group();
+    const lacquer = phys({ color: 0x3a0f14, metalness: 0.3, roughness: 0.18, clearcoat: 1 }), gold = phys({ color: 0xd6ad5c, metalness: 1, roughness: 0.22 });
+    add(body, new THREE.ConeGeometry(0.018, 0.09, 24).rotateX(Math.PI), gold, 0, 0.045, 0);
+    add(body, new THREE.CylinderGeometry(0.03, 0.018, 0.09, 24), lacquer, 0, 0.135, 0);
+    add(body, new THREE.CylinderGeometry(0.034, 0.03, 0.42, 32), lacquer, 0, 0.39, 0);
+    [0.185, 0.6].forEach((y) => add(body, new THREE.CylinderGeometry(0.037, 0.037, 0.022, 32), gold, 0, y, 0));
+    add(body, new THREE.SphereGeometry(0.034, 24, 16), lacquer, 0, 0.61, 0);
+    add(body, new THREE.BoxGeometry(0.012, 0.2, 0.012), gold, 0, 0.47, 0.042);
+    body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.55, -0.45, 0.7).normalize());
+    g.add(body); g.visible = false;
+    return g;
   }
   function endInspect() {
     if (!view) return;
@@ -529,7 +536,7 @@ export function cinema({ scene, camera, canvas, audio }) {
     const sheet = add(env, new THREE.PlaneGeometry(1.5, 0.66), flat({ map: paper(750, 330, '#e6d8b8') }), 0, 0, 0);
     letter.visible = false; letter.rotation.y = Math.PI;
     const geo = coloured(new THREE.PlaneGeometry(1.5, 1.98, 32, 120)), base = geo.attributes.position.array.slice();
-    const pages = paginate(text), face = flat({ map: pages[0], side: THREE.FrontSide, vertexColors: true });
+    const pages = paginate(text), face = flat({ map: pages[0].map, side: THREE.FrontSide, vertexColors: true });
     add(letter, geo, face); add(letter, geo, flat({ map: paper(1024, 1352, '#e3d3b0'), side: THREE.BackSide, vertexColors: true }));
     // mọi lớp giấy dùng CHUNG một độ cong theo vị trí, nên không bao giờ cắt xuyên nhau
     const st = { f1: 1, f2: 1, v1: 0, v2: 0, t1: 1, t2: 1, fly: 0 };
@@ -597,8 +604,27 @@ export function cinema({ scene, camera, canvas, audio }) {
         if (done) { audio.key(); if (mode === 'open2') mode = 'open1'; else { mode = 'read'; audio.ding(); moved = 99; } }
       }
       if (act === 'turn' && (mode === 'flap' || mode === 'pull') && facingBack()) { ry = Math.round((ry - Math.PI) / (Math.PI * 2)) * Math.PI * 2 + Math.PI; rx = 0; }
-      if (act && mode === 'read' && moved < 8 && pages.length > 1) { page = (page + 1) % pages.length; face.map = pages[page]; audio.key(); }
+      const current = pages[page].pen;
+      if (act && mode === 'read' && moved < 8 && !current.done) { current.finish(); pages[page].map.needsUpdate = true; } // chạm để hiện hết chữ
+      else if (act && mode === 'read' && moved < 8 && pages.length > 1) { page = (page + 1) % pages.length; face.map = pages[page].map; audio.key(); }
       act = null;
+    };
+    const nib = fountainPen(); letter.add(nib);
+    let wait = 0.9, lift = 0.6, before = performance.now();
+    const write = (t) => {
+      const now = performance.now(), dt = Math.min(0.05, (now - before) / 1000); before = now;
+      const sheetPage = pages[page];
+      if (mode !== 'read' || (wait -= dt) > 0) return;
+      if (sheetPage.pen.done) { // viết xong thì nhấc bút đi
+        lift += dt; nib.position.x += dt * 0.5; nib.position.z += dt * 0.6; nib.visible = lift < 0.7; return;
+      }
+      const { tip, up } = sheetPage.pen.step(dt);
+      sheetPage.map.needsUpdate = true;
+      const x = (tip[0] / 1024 - 0.5) * 1.5, y = (0.5 - tip[1] / 1352) * 1.98;
+      lift += ((up ? 0.035 : 0.004) - Math.min(lift, 0.05)) * 0.5;
+      nib.visible = true;
+      nib.position.set(x, y, 0.04 * (x / 0.75) ** 2 + 0.011 * Math.sin(y * 3 + t * 1.2) + 0.006 * Math.sin(x * 2.5 + t * 0.8) + lift);
+      if (!up) rustle(7);
     };
     const slide = () => {
       mode = 'out'; act = null; audio.ding();
@@ -649,11 +675,12 @@ export function cinema({ scene, camera, canvas, audio }) {
         if (mode === 'pull' && q > 0.93) slide();
       } else if (mode !== 'out') { letter.rotation.y += (ry - letter.rotation.y) * 0.08; letter.rotation.x += (rx - letter.rotation.x) * 0.08; }
       bend(t);
+      write(t);
       drop.material.opacity += ((mode === 'read' || mode === 'open1' || mode === 'open2' ? 0.55 : 0) - drop.material.opacity) * 0.05;
       crumbs.forEach(({ m, v }) => { v.y -= 0.03; m.position.addScaledVector(v, 0.016); m.rotation.x += 0.2; m.visible = m.position.y > -2.5; });
       if (act) touched = t;
       const path = paths[mode], k = (t * 0.55) % 1, e = k * k * (3 - 2 * k);
-      hint.visible = !!path && !act && t - touched > 0.9 && (mode !== 'read' || (pages.length > 1 && page === 0));
+      hint.visible = !!path && !act && t - touched > 0.9 && (mode !== 'read' || (pages.length > 1 && page === 0 && pages[0].pen.done));
       if (hint.visible) {
         dots.forEach((d, i) => {
           const u = THREE.MathUtils.clamp(k * 1.25 - i * 0.028, 0, 1), v = u * u * (3 - 2 * u);
