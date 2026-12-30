@@ -2,13 +2,12 @@ import * as THREE from 'three';
 import { filmAtlas } from './preloader.js';
 
 /**
- * GLSL lấy ảnh chính (ô số 0 của atlas preloader) theo toạ độ màn hình 0..1: cắt kiểu cover, Ken Burns, zoom,
- * lệch nhẹ theo góc camera (uShift, tạo chiều sâu) và cùng màu phim cũ như cuộn phim của preloader. bias = độ nhoè (mip).
+ * GLSL phông ảnh panorama (xem hàm photo bên dưới): lấy ảnh của preloader theo hướng nhìn thật của camera, cùng màu phim cũ như cuộn phim của preloader. bias = độ nhoè (mip).
  */
 const PHOTO_GLSL = `
   uniform sampler2D uAtlas;
-  uniform vec2 uGrid, uShift;
-  uniform float uN, uAspect, uTime, uZoom, uBg;
+  uniform vec2 uGrid;
+  uniform float uN, uAspect, uTime, uBg, uYaw, uPitch, uBank, uTanH, uTanV, uWph, uWpv;
   float ph_hash(float n){ return fract(sin(n * 127.1) * 43758.5453); }
   vec3 ph_grade(vec3 c){
     float l = dot(c, vec3(0.299, 0.587, 0.114));
@@ -18,23 +17,34 @@ const PHOTO_GLSL = `
     c += (1.0 - l) * vec3(0.0, 0.03, 0.04);
     return clamp(c * 0.94 + 0.03, 0.0, 1.0);
   }
+  float ph_mirror(float v){ return 1.0 - abs(1.0 - mod(v, 2.0)); }
+  /* phông panorama: các ảnh xếp thành một vòng tròn bao quanh người xem, ảnh chính ở hướng nhìn ban đầu.
+     Từ mỗi điểm trên màn hình tính ra hướng nhìn thật trong không gian (theo hướng nhìn, độ nghiêng và độ xoay của camera),
+     rồi lấy đúng chỗ của vòng ảnh ở hướng đó. Nên khi camera lượn quanh chữ, cả bức tường ảnh trượt ngang qua như môi trường thật. */
   vec3 photo(vec2 s, float bias){
-    s += uShift;
-    vec2 uv = 0.5 + (s - 0.5) / uZoom;
-    float ca = 1.6;
-    vec2 k = uAspect > ca ? vec2(1.0, ca / uAspect) : vec2(uAspect / ca, 1.0);
-    vec2 l = 0.5 + (uv - 0.5) * k;
-    float kb = 1.1 + 0.05 * sin(uTime * 0.2);
-    vec2 pan = (vec2(ph_hash(1.0), ph_hash(2.0)) - 0.5) * 0.05 * sin(uTime * 0.13);
-    l = clamp(0.5 + (l - 0.5) / kb + pan, 0.03, 0.97);
-    vec2 a = vec2(l.x / uGrid.x, 1.0 - (1.0 - l.y) / uGrid.y);
-    return ph_grade(texture2D(uAtlas, a, bias).rgb);
+    vec2 nd = (s - 0.5) * 2.0;
+    vec2 q = vec2(nd.x * uAspect, nd.y);
+    float cb = cos(uBank), sb = sin(uBank);
+    q = vec2(cb * q.x - sb * q.y, sb * q.x + cb * q.y);       // camera nghiêng thì phông nghiêng theo
+    nd = vec2(q.x / uAspect, q.y);
+    float a = uYaw - atan(nd.x * uTanH);                       // góc phương vị của hướng nhìn qua điểm này
+    float e = uPitch + atan(nd.y * uTanV);                     // góc ngẩng/cúi
+    float slot = 6.2831853 / uN;
+    float f = (a - 3.14159265) / slot;                         // ảnh số 0 nằm đúng hướng nhìn ban đầu
+    float idx = floor(f + 0.5);
+    float da = (f - idx) * slot;
+    vec2 l = clamp(vec2(ph_mirror(0.5 + da / uWph), ph_mirror(0.5 + e / uWpv)), 0.03, 0.97);
+    float id = mod(idx, uN);
+    float cx = mod(id, uGrid.x), cy = floor(id / uGrid.x);
+    return ph_grade(texture2D(uAtlas, vec2((cx + l.x) / uGrid.x, 1.0 - (cy + 1.0 - l.y) / uGrid.y), bias).rgb);
   }`;
 
 /**
  * Phông ảnh phủ kín màn hình: chính là tấm ảnh chính mà preloader vừa dừng lại (cùng độ zoom, cùng màu, cùng hạt phim),
  * nên khi lớp ảnh của preloader tan đi, bên dưới là cùng một bức ảnh, không có điểm cắt.
- * Ảnh là phông ở rất xa: chỉ lệch nhẹ theo góc camera lượn (uShift). Chữ 3D và hạt nước vẽ ĐÈ LÊN ảnh này.
+ * Phông là một vòng ảnh bao quanh người xem (panorama): các ảnh của preloader xếp quanh một vòng tròn, ảnh chính ở hướng nhìn ban đầu.
+ * Mỗi điểm trên màn hình lấy đúng chỗ của vòng ảnh theo hướng nhìn thật của camera (uYaw, uPitch, uBank), nên khi camera lượn quanh chữ
+ * cả bức tường ảnh trượt ngang qua phía sau như môi trường thật, và người xem thấy rõ là CAMERA đang chuyển động. Chữ 3D và hạt nước vẽ ĐÈ LÊN phông.
  * Trên ảnh có một "lỗ" tròn ở đúng chỗ bụng chữ "o" (uHoleC, uHoleR, uHoleX): nhìn qua lỗ là thế giới Tết 3D thật phía sau,
  * lúc đầu phủ màu phim cũ (uTint), mép lỗ là một viền kính mảnh và ảnh hơi phồng ra như thấu kính.
  * Lỗ được đặt theo phối cảnh thật nên khi camera bay vào chữ "o" lỗ nở ra tự nhiên, tới khi phủ kín màn hình.
@@ -42,16 +52,24 @@ const PHOTO_GLSL = `
  */
 export function createPhotoStage(camera) {
   if (!filmAtlas.texture) return null;
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const tanV = Math.tan(vfov / 2);
+  const Wpv = vfov / 0.78;                           // góc dọc mà một tấm ảnh phủ: lúc đầu màn hình thấy khoảng 78% chiều cao ảnh, giống khung của preloader
   const uniforms = {
     uAtlas: { value: filmAtlas.texture },
     uGrid: { value: new THREE.Vector2(filmAtlas.cols, filmAtlas.rows) },
     uN: { value: filmAtlas.count },
     uAspect: { value: camera.aspect },
+    uYaw: { value: Math.PI },                       // hướng nhìn ngang của camera (phương vị)
+    uPitch: { value: 0 },                           // độ ngẩng/cúi của camera
+    uBank: { value: 0 },                            // độ nghiêng (roll) của camera
+    uTanH: { value: tanV * camera.aspect },
+    uTanV: { value: tanV },
+    uWph: { value: Wpv * 1.6 },                     // góc ngang mà một tấm ảnh phủ (ảnh tỉ lệ 1.6)
+    uWpv: { value: Wpv },
     uTime: { value: 0 },
-    uZoom: { value: 1.06 },                         // khớp độ zoom của ảnh cuối trong preloader
     uBg: { value: 0 },                              // độ nhoè của ảnh (lấy nét)
     uDim: { value: 1 },                             // độ sáng của ảnh
-    uShift: { value: new THREE.Vector2() },         // lệch ảnh theo góc camera
     uTint: { value: 0.6 },                          // phủ màu phim cũ lên thế giới nhìn qua lỗ (0 = màu đầy đủ)
     uHoleC: { value: new THREE.Vector2(0.5, 0.5) }, // tâm lỗ trên màn hình (0..1)
     uHoleR: { value: 0 },                           // bán kính lỗ, đơn vị chiều cao màn hình
@@ -109,7 +127,7 @@ export function createPhotoStage(camera) {
     mesh,
     uniforms,
     /** mỗi khung: cập nhật tỉ lệ màn hình */
-    update() { uniforms.uAspect.value = camera.aspect; },
+    update() { uniforms.uAspect.value = camera.aspect; uniforms.uTanH.value = uniforms.uTanV.value * camera.aspect; },
     /** đặt lỗ: tâm (0..1), bán kính (đơn vị chiều cao màn hình), hệ số co theo chiều ngang */
     setHole(c, r, xs = 1) {
       uniforms.uHoleC.value.set(c[0], c[1]);

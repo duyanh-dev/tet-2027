@@ -104,7 +104,7 @@ export function writer(canvas, strokes) {
   let s = 0, i = 0, pause = 0, tip = strokes[0]?.[0] || [0, 0];
   const line = (a, b) => {
     const slope = (b[1] - a[1]) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1);
-    c.strokeStyle = '#2a1c3a'; c.lineCap = 'round'; c.lineWidth = 2.7 + Math.max(0, slope) * 1.8; // nét xuống đậm hơn
+    c.strokeStyle = '#2b1a10'; c.lineCap = 'round'; c.lineWidth = 2.7 + Math.max(0, slope) * 1.8; // nét xuống đậm hơn
     c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
   };
   const api = {
@@ -132,7 +132,12 @@ export function writer(canvas, strokes) {
       }
       return { tip, up: false };
     },
-    finish() { while (!api.done) { pause = 0; api.step(5); } },
+    finish() {
+      if (api.done) return;
+      let from = pause > 0 ? strokes[s][0] : tip;
+      for (; s < strokes.length; s++, i = 0, from = strokes[s]?.[0]) strokes[s].slice(i + 1).forEach((p) => { line(from, p); from = p; });
+      tip = strokes[strokes.length - 1].at(-1); pause = 0; api.done = true;
+    },
   };
   return api;
 }

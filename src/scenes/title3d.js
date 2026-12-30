@@ -33,11 +33,11 @@ function probeHole(ch) {
 
 /**
  * Tiêu đề 3D "Hello, Spring" cho cú máy lượn quanh chữ.
- * - Chữ là vật thể thật trong cảnh, đặt ở ZT sau lưng vị trí camera cuối; camera lượn quanh được và nhìn thấy độ dày của chữ.
+ * - Chữ là vật thể thật trong cảnh, đặt ở ZT sau lưng vị trí camera cuối; camera lượn quanh trọn 360 độ được, thấy cả độ dày và mặt sau của chữ.
  *   Độ dày làm bằng nhiều lớp mặt phẳng xếp sát nhau (lớp sau tối hơn, lớp trước có bevel kính lỏng và vệt sáng quét qua).
  *   Mặt nạ chữ vẽ ở 2048×512 nên nét chữ sắc.
  * - Chữ được tạo thành từ các hạt nước: hàng nghìn hạt tròn bóng như giọt nước bay xoáy từ xa về đúng các điểm của nét chữ
- *   (uForm), rồi hoà vào chữ kính lỏng (uBlur, uAppear, uMerge). Một số hạt không vào chữ mà quay quanh chữ như hạt nước trong không khí.
+ *   (uForm), rồi hoà vào chữ kính lỏng (uBlur, uAppear, uMerge). Một số hạt không vào chữ mà trôi lơ lửng cố định trong không gian như hạt nước trong không khí (không quay theo chữ, để camera lượn qua thấy chúng lướt ngang).
  * - Có điểm tâm của bụng chữ "o" (O) và bán kính lỗ (holeR) để camera bay xuyên qua.
  * Trả về { group, T, O, holeR, Rc, uniforms, update(renderer), setQuality(level), dispose() }.
  */
@@ -132,7 +132,8 @@ export function createTitle3D(camera, text = 'Hello, Spring', caption = '') {
         float a = texture2D(uMap, vUv, uBlur * 4.0).a;
         float alpha = smoothstep(th - 0.05, th + 0.05, a) * uAppear;
         if (alpha < 0.01) discard;
-        gl_FragColor = vec4(CREAM * mix(0.28, 0.78, uK), alpha);   // mặt bên: tối dần về phía sau, nên nhìn nghiêng thấy rõ độ dày
+        float shade = gl_FrontFacing ? mix(0.28, 0.78, uK) : mix(0.78, 0.28, uK);   // tối dần theo độ sâu, kể cả khi nhìn từ phía sau
+        gl_FragColor = vec4(CREAM * shade, alpha);   // mặt bên: nhìn nghiêng thấy rõ độ dày
         return;
       }
       float r = mix(0.0008, 0.012, uBlur);
@@ -166,6 +167,7 @@ export function createTitle3D(camera, text = 'Hello, Spring', caption = '') {
       uniforms: { uMap: uniforms.uMap, uBlur: uniforms.uBlur, uAppear: uniforms.uAppear, uSweep: uniforms.uSweep, uPhi: uniforms.uPhi, uK: { value: k / (L - 1) }, uFront: { value: k === L - 1 ? 1 : 0 } },
       transparent: true,
       depthWrite: true,
+      side: THREE.DoubleSide,                            // camera lượn 360 độ nên cũng phải thấy mặt sau của chữ
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: layerFrag,
     });
@@ -176,10 +178,10 @@ export function createTitle3D(camera, text = 'Hello, Spring', caption = '') {
     layers.push(m);
   }
 
-  /* các hạt nước: bóng như giọt tròn, một phần bay về nét chữ, một phần quay quanh chữ */
+  /* các hạt nước: bóng như giọt tròn, một phần bay về nét chữ, một phần trôi lơ lửng trong không gian */
   const aStart = new Float32Array(NP * 3), aTarget = new Float32Array(NP * 3), aRnd = new Float32Array(NP * 4), aAmb = new Float32Array(NP);
   for (let i = 0; i < NP; i++) {
-    const amb = Math.random() < 0.12;
+    const amb = Math.random() < 0.18;
     aAmb[i] = amb ? 1 : 0;
     if (!amb) {
       const src = edge.length && Math.random() < 0.4 ? edge : ink;
@@ -210,10 +212,9 @@ export function createTitle3D(camera, text = 'Hello, Spring', caption = '') {
       varying float vFade;
       void main(){
         vec3 p;
-        if (aAmb > 0.5) {                                                   // hạt quay quanh chữ
-          float ang = aRnd.w * 6.2831 + uTime * (0.12 + aRnd.x * 0.25) * (aRnd.y > 0.5 ? 1.0 : -1.0);
-          float r = 2.2 + aRnd.y * 5.5;
-          p = uCenter + vec3(cos(ang) * r, (aRnd.x - 0.5) * 3.2 + sin(ang * 2.0 + aRnd.w * 9.0) * 0.35, sin(ang) * r * 0.7);
+        if (aAmb > 0.5) {                                                   // hạt trôi lơ lửng cố định trong không gian, KHÔNG quay theo chữ: camera lượn qua sẽ thấy chúng lướt ngang
+          vec3 off = vec3((aRnd.x - 0.5) * 18.0, (aRnd.y - 0.5) * 7.0, (aRnd.w - 0.5) * 16.0);
+          p = uCenter + off + vec3(sin(uTime * 0.15 + aRnd.w * 6.283) * 0.4, sin(uTime * 0.2 + aRnd.x * 6.283) * 0.3, cos(uTime * 0.12 + aRnd.y * 6.283) * 0.4);
           vFade = smoothstep(0.1, 0.5, uForm);
         } else {                                                            // hạt bay xoáy về đúng điểm của nét chữ
           float k = clamp((uForm - aRnd.x * 0.62) / (0.38 + aRnd.y * 0.2), 0.0, 1.0);
@@ -225,7 +226,7 @@ export function createTitle3D(camera, text = 'Hello, Spring', caption = '') {
         }
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = max(aRnd.z * 0.034 * uScale / -mv.z, 1.5);
+        gl_PointSize = clamp(aRnd.z * 0.034 * uScale / -mv.z, 1.5, 48.0);   // hạt bay sát ống kính chỉ to vừa phải
       }`,
     fragmentShader: `
       uniform float uOpacity;

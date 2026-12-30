@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { layout, writer } from './handwriting.js';
+import { openReply, SENDER } from './reply.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { canvasTexture } from './materials.js';
 
@@ -110,6 +111,9 @@ export function cinema({ scene, camera, canvas, audio }) {
   .fx-act{background:none;border:0;padding:12px 2px;cursor:pointer;color:#f3e4c4;font:italic 400 16px Georgia,'Times New Roman',serif;letter-spacing:.06em;text-shadow:0 1px 8px #000;background-image:linear-gradient(#e6c27e,#e6c27e);background-repeat:no-repeat;background-position:50% 80%;background-size:22px 1px;transition:background-size .5s cubic-bezier(.2,.8,.2,1),color .3s,letter-spacing .5s}
   .fx-act:hover,.fx-act:focus-visible{background-size:100% 1px;color:#fff;letter-spacing:.11em;outline:none}
   @keyframes fxup{from{opacity:0;transform:translateY(14px)}}
+  .fx-ask{gap:26px!important;animation:fxup 1s .5s both}
+  .fx-ask p{width:100%;margin:0;color:#f6dca6;font:italic 400 19px Georgia,serif;text-shadow:0 2px 10px #000}
+  body,body *:not(textarea):not(input){-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
   .fx-btn{font:600 14px 'Be Vietnam Pro',sans-serif;color:#fff1d6;background:#3a1512cc;border:1px solid #e8b04a;border-radius:6px;padding:11px 20px;cursor:pointer}
   .fx-gate{position:fixed;left:50%;bottom:16vh;translate:-50% 0;z-index:41;box-shadow:0 0 28px #e8b04a88}
   .fx-hud{position:fixed;left:14px;top:calc(6.5vh + env(safe-area-inset-top));z-index:23;display:flex;gap:10px;align-items:center;flex-wrap:wrap;color:#fff1d6;font:13px 'Be Vietnam Pro',sans-serif}`;
@@ -579,12 +583,17 @@ export function cinema({ scene, camera, canvas, audio }) {
     ui.onpointerdown = (e) => {
       if (e.target !== ui || mode === 'fly' || mode === 'out') return;
       ui.setPointerCapture(e.pointerId); prev = e; moved = 0; part = 0; act = 'turn';
-      if (mode === 'flap' && facingBack() && cast(e, [flap])) act = 'flap';
-      if (mode === 'pull' && facingBack() && cast(e, [env])) act = 'pull';
-      if ((mode === 'open2' || mode === 'open1') && cast(e, [letter])) act = 'unfold';
+      e.preventDefault(); window.getSelection()?.removeAllRanges();
+      const gesture = { flap: 'flap', pull: 'pull', open2: 'unfold', open1: 'unfold' }[mode];
+      if (gesture && (mode.startsWith('open') || facingBack())) act = 'pending'; // hướng vuốt quyết định, không cần bấm trúng
     };
     ui.onpointermove = (e) => {
       if (!act) return;
+      if (act === 'pending') {
+        const mx = e.clientX - prev.clientX, my = e.clientY - prev.clientY;
+        if (Math.hypot(mx, my) < 5) return;
+        act = Math.abs(my) >= Math.abs(mx) * 0.7 ? { flap: 'flap', pull: 'pull', open2: 'unfold', open1: 'unfold' }[mode] : 'turn';
+      }
       const dx = e.clientX - prev.clientX, dy = e.clientY - prev.clientY; prev = e; moved += Math.abs(dx) + Math.abs(dy);
       rustle(Math.hypot(dx, dy) * (act === 'turn' ? 0.3 : 1));
       if (act === 'flap') {
@@ -625,6 +634,18 @@ export function cinema({ scene, camera, canvas, audio }) {
       nib.visible = true;
       nib.position.set(x, y, 0.04 * (x / 0.75) ** 2 + 0.011 * Math.sin(y * 3 + t * 1.2) + 0.006 * Math.sin(x * 2.5 + t * 0.8) + lift);
       if (!up) rustle(7);
+    };
+    let asked = false;
+    // tạm ẩn cảnh 3D khi đang viết để bút được dành trọn khung hình
+    const compose = () => { scene.visible = false; openReply(() => (scene.visible = true)); };
+    const invite = () => {
+      asked = true;
+      const box = document.createElement('div'); box.className = 'fx-ask';
+      const q = document.createElement('p'); q.textContent = `Bạn muốn viết gì cho ${SENDER} không?`;
+      const yes = Object.assign(document.createElement('button'), { className: 'fx-act', textContent: 'Có, mình viết', onclick: () => { box.remove(); compose(); } });
+      const no = Object.assign(document.createElement('button'), { className: 'fx-act', textContent: 'Để sau', onclick: () => box.remove() });
+      box.append(q, yes, no); ui.insertBefore(box, row);
+      btn('Viết hồi âm', compose); // đổi ý vẫn viết được
     };
     const slide = () => {
       mode = 'out'; act = null; audio.ding();
@@ -676,6 +697,7 @@ export function cinema({ scene, camera, canvas, audio }) {
       } else if (mode !== 'out') { letter.rotation.y += (ry - letter.rotation.y) * 0.08; letter.rotation.x += (rx - letter.rotation.x) * 0.08; }
       bend(t);
       write(t);
+      if (!asked && mode === 'read' && page === pages.length - 1 && pages[page].pen.done) invite();
       drop.material.opacity += ((mode === 'read' || mode === 'open1' || mode === 'open2' ? 0.55 : 0) - drop.material.opacity) * 0.05;
       crumbs.forEach(({ m, v }) => { v.y -= 0.03; m.position.addScaledVector(v, 0.016); m.rotation.x += 0.2; m.visible = m.position.y > -2.5; });
       if (act) touched = t;
