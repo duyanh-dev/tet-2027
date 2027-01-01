@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { canvasTexture } from './materials.js';
-import { createMascot } from './mascot.js';
+// import { createMascot } from './mascot.js';
 import { createDesktop, W, H, S } from './xp/desktop.js';
 
 const U = 0.58; // bước phím
@@ -156,11 +156,14 @@ export function createComputer() {
   }
 
   // Linh vật ngồi trên mép máy, chạm vào thì vẫy tay
-  const mascot = createMascot();
-  mascot.group.scale.setScalar(0.8);
-  mascot.group.position.set(2.05, 6.025, -1.05);
-  mascot.group.traverse((o) => (o.userData.id = 'mascot'));
-  monitor.add(mascot.group);
+    // Đã bỏ linh vật: đối tượng rỗng để các lệnh mascot.* còn lại không làm gì
+  const noop = () => {};
+  const mascot = {
+    group: new THREE.Group(), // không add vào màn hình nên không hiển thị
+    hop: noop, wave: noop, setMood: noop, setDance: noop, update: noop,
+    poke: noop, hug: noop, say: noop, nextOutfit: noop, hover: noop,
+    attach: () => noop,
+  };
 
   // Màn hình hắt ánh sáng lên bàn phím và linh vật
   const glowLight = new THREE.PointLight(0xbcd4ff, 0, 8, 2);
@@ -190,6 +193,10 @@ export function createComputer() {
     if (k === 'wave') mascot.wave();
     else { mascot.hop(0.3); mascot.setMood('happy', 1.5); }
   };
+    // Di chuột, chạm, cuộn hay gõ phím ở bất kỳ đâu đều tính là đang dùng máy
+  const wake = () => desktop.poke();
+  ['pointermove', 'pointerdown', 'wheel', 'keydown'].forEach((type) =>
+    addEventListener(type, wake, { capture: true, passive: true }));
   const desktop = createDesktop({ hooks });
 
   /** Đổi câu hỏi trên màn hình */
@@ -263,7 +270,7 @@ export function createComputer() {
     glowLight.intensity = 3.5 * lit;
     led.material.color.set(lit > 0.9 ? 0xffffff : 0xffa94d);
     mascot.setDance(desktop.audio.state.playing && !desktop.audio.state.muted);
-    if (t - lastDraw > 1 / 30) {
+        if (t - lastDraw > 1 / 30 - 0.005) { // trừ sai số để nhịp vẽ đều 30 hình/giây
       lastDraw = t;
       desktop.draw(ctx, t);
       texture.needsUpdate = true;

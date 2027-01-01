@@ -9,11 +9,20 @@ const UIB = "Tahoma, 'Be Vietnam Pro', sans-serif";
 /** Trạng thái máy: tắt → khởi động → welcome → bật; bảo vệ màn hình; bóng thông báo */
 export function createSystem({ audio }) {
   const sys = { mode: 'off', boot: 0, welcome: 0, fade: 1, ss: 0 };
-  let last = 0, now = 0, prev = 0, tl = null, ssOn = false, note = null;
-  const myst = [0, 1].map(() => ({
-    f: 0, hist: [],
-    pts: Array.from({ length: 4 }, () => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 50), vy: (Math.random() < 0.5 ? -1 : 1) * (30 + Math.random() * 40) })),
-  }));
+    let last = 0, now = 0, prev = 0, tl = null, level = 0, note = null;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const myst = [0, 1].map(() => Array.from({ length: 4 }, () => ({
+    x: rnd(0, W), y: rnd(0, H), vx: rnd(22, 45), vy: rnd(18, 36),
+  })));
+
+  /** Mọi thao tác đều reset bộ đếm rảnh */
+  function poke() { last = now; }
+  // Bắt thao tác ở bất kỳ đâu trên trang, không chỉ trên màn hình máy tính
+  ['pointermove', 'pointerdown', 'touchstart', 'wheel', 'keydown'].forEach((type) =>
+    addEventListener(type, poke, { capture: true, passive: true }));
+
+  /** Vị trí nảy qua lại trong [0, max], tính thẳng theo thời gian nên luôn mượt */
+  const bounce = (v, max) => { const p = v % (2 * max); return p > max ? 2 * max - p : p; };
 
   function balloon(title, text) { note = { title, text, t0: now }; }
 
@@ -75,17 +84,19 @@ export function createSystem({ audio }) {
     c.font = font(11); c.fillText('Tắt máy', 38, H - 22);
   }
 
-  function drawSaver(c, dt) {
+    function drawSaver(c, t) {
     c.save();
     c.globalAlpha = sys.ss; c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
-    myst.forEach((m, k) => {
-      m.pts.forEach((p) => { p.x += p.vx * dt; p.y += p.vy * dt; if (p.x < 0 || p.x > W) p.vx *= -1; if (p.y < 0 || p.y > H) p.vy *= -1; });
-      if (++m.f % 3 === 0) { m.hist.push(m.pts.map((p) => [p.x, p.y])); if (m.hist.length > 9) m.hist.shift(); }
-      m.hist.forEach((poly, i) => {
-        c.globalAlpha = sys.ss * ((i + 1) / m.hist.length) * 0.8;
-        c.strokeStyle = k ? '#ff9ab8' : '#ffd36b'; c.lineWidth = 1.2;
-        c.beginPath(); poly.forEach(([x, y], j) => c[j ? 'lineTo' : 'moveTo'](x, y)); c.closePath(); c.stroke();
-      });
+    c.lineWidth = 1.2; c.lineJoin = 'round';
+    myst.forEach((pts, k) => {
+      c.strokeStyle = k ? '#ff9ab8' : '#ffd36b';
+      for (let i = 8; i >= 0; i--) { // 9 vệt, mỗi vệt trễ 0,12 giây
+        const time = t - i * 0.12;
+        c.globalAlpha = sys.ss * (1 - i / 9) * 0.8;
+        c.beginPath();
+        pts.forEach((p, j) => c[j ? 'lineTo' : 'moveTo'](bounce(p.x + p.vx * time + 2 * W, W), bounce(p.y + p.vy * time + 2 * H, H)));
+        c.closePath(); c.stroke();
+      }
     });
     c.globalAlpha = sys.ss; c.fillStyle = '#ffe9b0'; c.font = font(16, true); c.textAlign = 'center';
     c.fillText('Chúc Mừng Năm Mới 2027', W / 2, H / 2);
@@ -117,17 +128,19 @@ export function createSystem({ audio }) {
     /** Máy chưa sẵn sàng hoặc đang bảo vệ màn hình: bỏ qua thao tác */
     block: () => sys.mode !== 'on' || sys.ss > 0.05,
     /** Mọi thao tác đều gọi để reset bộ đếm rảnh và đánh thức màn hình */
-    poke() { last = now; if (ssOn) { ssOn = false; gsap.to(sys, { ss: 0, duration: 0.25 }); } },
+    poke,
     /** Độ sáng màn hình 0..1 để điều khiển đèn hắt */
     glow: () => (sys.mode === 'off' ? 0.05 : sys.mode === 'boot' ? 0.5 : sys.mode === 'welcome' ? 0.8 : 1 - 0.5 * sys.ss),
     draw(c, t) {
       const dt = Math.min(0.05, Math.max(0, t - prev));
       prev = now = t;
-      if (sys.mode === 'on' && !ssOn && t - last > IDLE) { ssOn = true; gsap.to(sys, { ss: 1, duration: 1.2 }); }
-      if (sys.mode === 'off') { c.fillStyle = '#000'; c.fillRect(0, 0, W, H); return; }
+      // Một giá trị duy nhất chạy về đích, nên không thể có hai hiệu ứng đá nhau
+      const idle = sys.mode === 'on' && t - last > IDLE;
+      level = Math.min(1, Math.max(0, level + (idle ? dt / 1.5 : -dt / 0.35)));
+      sys.ss = level * level * (3 - 2 * level); // mờ vào, mờ ra êm      if (sys.mode === 'off') { c.fillStyle = '#000'; c.fillRect(0, 0, W, H); return; }
       if (sys.mode !== 'on') { c.save(); c.globalAlpha = sys.fade; (sys.mode === 'boot' ? drawBoot(c, t) : drawWelcome(c)); c.restore(); }
-      if (sys.ss > 0.01) drawSaver(c, dt);
-      drawNote(c);
+      if (sys.ss > 0.01) drawSaver(c, t);
+            drawNote(c);
     },
   };
 }

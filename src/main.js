@@ -11,6 +11,8 @@ import { setupTyping } from './core/typing.js';
 import { runFlow } from './core/flow.js';
 import { findPerson } from './core/matchName.js';
 import { saveAnswers } from './core/saveAnswers.js';
+import { setupOrbit } from './scenes/orbit.js';
+
 
 /** Lấy phần tử theo selector; thiếu thì cảnh báo và trả về đối tượng giả để luồng không bị sập */
 const $ = (sel) => document.querySelector(sel) ?? (console.warn(`Thiếu ${sel} trong index.html`), { hidden: false, style: {}, focus() {}, blur() {} });
@@ -34,6 +36,8 @@ scene.background = world.background;
 let locked = false; // true khi đang chạy chuyển cảnh
 let finale = null;
 let computer = null;
+
+let orbit = null;
 let loupePlace = null; // đặt vị trí bong bóng chữ; gán trong start()
 const view = { zoom: 0 }; // 0 = toàn cảnh, 1 = zoom vào màn hình
 const T20 = Math.tan(THREE.MathUtils.degToRad(20));
@@ -67,8 +71,9 @@ function stepCamera(dt) {
   const k = 1 - Math.exp(-dt * 9);
   rig.p.lerp(rig.tp, k);
   rig.l.lerp(rig.tl, k);
-  camera.position.copy(rig.p);
+    camera.position.copy(rig.p);
   camera.lookAt(rig.l);
+  orbit?.apply(rig.l, view.zoom, dt);
 }
 
 /** Co giãn theo màn hình, kể cả khi bàn phím điện thoại bật lên */
@@ -91,6 +96,7 @@ async function start() {
   await Promise.allSettled(['300', '400', '600', '700'].map((w) => document.fonts.load(`${w} 40px 'Be Vietnam Pro'`, 'Hello Spring Bạn là ai')));
   computer = createComputer();
   computer.layout(isNarrow());
+    orbit = setupOrbit(canvas, camera, renderer, computer.group);
   lastNarrow = isNarrow();
   const liquid = createLiquid(innerWidth < 600 ? 44 : 60);
   computer.group.visible = world.group.visible = false;
@@ -115,6 +121,8 @@ async function start() {
   locked = true;
   await runPreloader(scene, camera, new THREE.Vector3(0, 2.6, 0)); // preloader hai cổng vàng của bạn
   await playOpening({ scene, camera, computer, world, liquid });
+    sun.visible = false; // world đã có nắng riêng, để thêm đèn này sẽ làm nhạt bóng
+  scene.environmentIntensity = 0.25;
   computer.boot(); // bật máy: khởi động → welcome → desktop
   locked = false;
   rig.ready = false;
@@ -183,6 +191,7 @@ async function start() {
   saveAnswers(answers, person);
   const theme = await (themes[`./themes/${person.theme}.js`] ?? themes['./themes/default.js'])();
   $('#hint').hidden = true;
+    orbit.reset(); // đưa camera về chính diện
   zoomer.reset();
   await gsap.delayedCall(0.6, () => {}); // chờ bàn phím điện thoại đóng
   locked = true;
